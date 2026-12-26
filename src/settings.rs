@@ -19,7 +19,14 @@ pub const THEMES: [(&str, u32); 9] = [
 #[serde(default)]
 pub struct Settings {
     pub theme: usize,
+    pub english: bool,
+    pub line_numbers: bool,
+    pub wrap: bool,
+    pub linked_scroll: bool,
+    pub guides: bool,
+    pub spaces: usize,
     pub latex_auto: bool,
+    pub typst_cli: Option<PathBuf>,
     pub delay: u16,
     pub ui: String,
     pub markdown: String,
@@ -32,7 +39,14 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: 4,
+            english: false,
+            line_numbers: true,
+            wrap: true,
+            linked_scroll: true,
+            guides: false,
+            spaces: 2,
             latex_auto: false,
+            typst_cli: None,
             delay: 30,
             ui: String::new(),
             markdown: String::new(),
@@ -52,6 +66,7 @@ impl Settings {
         if s.theme >= THEMES.len() {
             s.theme = 4;
         }
+        s.spaces = s.spaces.clamp(1, 8);
         s.delay = s.delay.clamp(1, 3600);
         s.markdown_size = s.markdown_size.clamp(8, 40);
         s.ui_size = s.ui_size.clamp(12, 18);
@@ -80,6 +95,7 @@ impl Settings {
         })
     }
     pub fn apply(&self, cx: &mut App) {
+        gpui_component::set_locale(if self.english { "en" } else { "zh-CN" });
         Theme::change(
             if self.dark() {
                 ThemeMode::Dark
@@ -108,6 +124,7 @@ fn preferences() {
         ..Default::default()
     };
     assert_eq!(Settings::parse(&serde_json::to_vec(&s).unwrap()), s);
+    assert_eq!(Settings::parse(b"{}").spaces, 2);
     assert_eq!(Settings::parse(b"{}").delay, 30);
     assert_eq!(Settings::parse(br#"{"theme":999,"ui_size":2}"#).ui_size, 12);
 }

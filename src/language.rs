@@ -1,0 +1,232 @@
+use crate::Workspace;
+impl Workspace {
+    pub fn tr<'a>(&self, key: &'a str) -> &'a str {
+        if !self.settings.english {
+            return key;
+        }
+        match key {
+            "同步滚动" => "Sync scrolling",
+            "显示行号" => "Line numbers",
+            "自动换行" => "Word wrap",
+            "缩进参考线" => "Indent guides",
+            "Tab 空格数" => "Spaces per Tab",
+            "自动换行仅影响显示，保留原文件的换行。" => {
+                "Wrapping only changes the display. Line breaks are preserved."
+            }
+            "该文件已在其他标签中打开" => "This file is already open in another tab.",
+            "新建文稿" => "New document",
+            "打开  ⌘O" => "Open  ⌘O",
+            "打开  Ctrl+O" => "Open  Ctrl+O",
+            "保存  ⌘S" => "Save  ⌘S",
+            "保存  Ctrl+S" => "Save  Ctrl+S",
+            "另存为  ⇧⌘S" => "Save as  ⇧⌘S",
+            "另存为  Ctrl+Shift+S" => "Save as  Ctrl+Shift+S",
+            "公式与符号" => "Formulas and symbols",
+            "查找与替换" => "Find and replace",
+            "侧栏" => "Sidebar",
+            "编辑器" => "Editor",
+            "预览" => "Preview",
+            "手动" => "Manual",
+            "自动" => "Auto",
+            "清理当前文稿的 build 编译文件" => "Clean build files",
+            "实时预览" => "Live preview",
+            "立即编译  ⌘Enter" => "Build  ⌘Enter",
+            "立即编译  Ctrl+Enter" => "Build  Ctrl+Enter",
+            "导出 PDF" => "Export PDF",
+            "设置  ⌘," => "Settings  ⌘,",
+            "设置  Ctrl+," => "Settings  Ctrl+,",
+            "预览 · A4" => "Preview · A4",
+            "上一页" => "Previous page",
+            "下一页" => "Next page",
+            "未命名" => "Untitled",
+            "文稿" => "Document",
+            "还原" => "Restore",
+            "最大化" => "Maximize",
+            "最小化" => "Minimize",
+            "关闭" => "Close",
+            "界面" => "UI",
+            "正文" => "Text",
+            "默认字体" => "Default",
+            "常用公式" => "Formulas",
+            "希腊字母" => "Greek",
+            "数学符号" => "Symbols",
+            "LaTeX 发行版" => "LaTeX distributions",
+            "自动编译延迟" => "Auto-build delay",
+            "秒" => "sec",
+            "应用" => "Apply",
+            "当前延迟" => "Current delay",
+            "未检测到 LaTeX 发行版" => "No LaTeX distribution found",
+            "安装路径" => "Location",
+            "程序路径" => "Binaries",
+            "内置" => "Built-in",
+            "系统" => "System",
+            "选择程序" => "Browse…",
+            "未检测到系统 Typst" => "No system Typst found",
+            "界面语言" => "Language",
+            "主题颜色" => "Theme",
+            "界面与编辑器" => "Interface and editor",
+            "Markdown 排版 · A4" => "Markdown typography · A4",
+            "设置" => "Settings",
+            "完成" => "Done",
+            "暖红" => "Red",
+            "橙" => "Orange",
+            "黄" => "Yellow",
+            "绿" => "Green",
+            "极光青" => "Aurora",
+            "蓝" => "Blue",
+            "紫" => "Purple",
+            "堇紫" => "Violet",
+            "墨" => "Ink",
+            "确认改名" => "Rename",
+            "取消" => "Cancel",
+            "双击修改文件名" => "Double-click to rename",
+            "目录" => "Outline",
+            "文件" => "Files",
+            "问题" => "Issues",
+            "添加章节标题后，目录会自动更新。" => {
+                "Add a heading to populate the outline."
+            }
+            "选择文件夹" => "Open folder",
+            "刷新" => "Refresh",
+            "此目录没有支持的文稿" => "No supported documents in this folder.",
+            "取消主文件" => "Unpin main file",
+            "设为主文件" => "Set as main file",
+            "选择项目目录后，点击星标指定 LaTeX 主文件。" => {
+                "Open a folder and click the star to set the main LaTeX file."
+            }
+            "暂无编译问题" => "No build issues",
+            "当前文稿" => "Current document",
+            "行" => "Ln",
+            "列" => "Col",
+            "字符" => "characters",
+            "编译中" => "Building",
+            "等待编译" => "Scheduled",
+            "编译成功" => "Build succeeded",
+            "编译失败" => "Build failed",
+            "编译警告" => "Build warning",
+            "待编译" => "Ready to build",
+            "引用未解析" => "Unresolved reference",
+            "检查标签、引用键和参考文献。" => {
+                "Check labels, citation keys and bibliography entries."
+            }
+            "字体已替换" => "Font substituted",
+            "请确认所选字体已安装。" => "Check that the selected font is installed.",
+            "排版间距异常" => "Spacing issue",
+            "请检查过长的行、公式和图片宽度。" => {
+                "Check long lines, formulas and image widths."
+            }
+            "已生成 PDF，请核对相关内容。" => {
+                "PDF generated. Check the affected content."
+            }
+            "命令或变量未定义" => "Unknown command or variable",
+            "检查拼写，以及是否已导入相应宏包或模块。" => {
+                "Check spelling and package or module imports."
+            }
+            "数学模式标记缺失" => "Missing math delimiter",
+            "检查公式两端的 $，正文中的下划线需转义。" => {
+                "Check paired dollar signs and escape underscores in prose."
+            }
+            "找不到引用文件" => "File missing",
+            "检查相对于主文件的路径、文件名大小写和所需宏包。" => {
+                "Check paths relative to the main file, capitalization and installed packages."
+            }
+            "字体加载失败" => "Font unavailable",
+            "检查字体名称，确认该字体已在系统中安装。" => {
+                "Check the font name and installation."
+            }
+            "括号或环境未闭合" => "Unclosed group or environment",
+            "从标记行向前检查括号、引号和环境的起止位置。" => {
+                "Check preceding braces, quotes and environment pairs."
+            }
+            "语法不完整" => "Incomplete syntax",
+            "检查此处及上一行的参数、标点与分隔符。" => {
+                "Check arguments and punctuation here and on the previous line."
+            }
+            "编译引擎不可用" => "Engine unavailable",
+            "在设置中确认系统发行版与文稿指定的引擎一致。" => {
+                "Check the engine and installation in Settings."
+            }
+            "编译未完成" => "Build incomplete",
+            "检查附近的语法、引用路径和排版设置。" => {
+                "Check syntax, paths and typesetting options."
+            }
+            "手动编译 · 按编译按钮更新预览" => "Manual mode · click Build to refresh",
+            "等待实时预览…" => "Updating preview…",
+            "当前文档有未保存的修改。确定放弃修改吗？" => {
+                "Discard unsaved changes to this document?"
+            }
+            "已就绪" => "Ready",
+            "请选择 .md、.typ 或 .tex 文件" => "Choose a .md, .typ or .tex file",
+            "已保存" => "Saved",
+            "正在排版…" => "Typesetting…",
+            "PDF 已生成，安装 Poppler 可在此预览" => {
+                "PDF generated. Install Poppler for preview."
+            }
+            "请选择有效的 Typst 程序" => "Select a valid Typst executable",
+            "至少保留一个面板" => "Keep at least one panel visible",
+            "已取消主文件" => "Main file unpinned",
+            "该错误来自项目以外的文件" => "This issue is outside the project",
+            "已重命名，请同步检查文稿中的文件引用" => {
+                "Renamed. Check references to the previous filename."
+            }
+            "请输入 1 到 3600 秒" => "Enter 1 to 3600 seconds",
+            "请等待排版结束" => "Wait for the build to finish",
+            "未保存的文稿使用系统临时目录" => {
+                "Unsaved documents use a temporary folder"
+            }
+            "请先编译预览" => "Build before exporting",
+            "请选择 PDF 文件" => "Choose a PDF file",
+            "PDF 已导出" => "PDF exported",
+            "请输入有效文件名" => "Enter a valid filename",
+            "无法改名，请检查重名文件和目录权限" => {
+                "Rename failed. Check for duplicates and folder permissions."
+            }
+            "已清理当前文稿的编译目录" => "Build folder cleaned",
+            "已清理编译文件，保留其他内容" => {
+                "Build files removed. Other files retained."
+            }
+            "没有需要清理的文件" => "No build files to clean",
+            "目标已存在，请直接选择完整文件名" => {
+                "File exists. Select the full filename."
+            }
+            "主文件" => "Main file",
+            "系统 Typst" => "System Typst",
+            "内置 Typst" => "Built-in Typst",
+            "内置 Markdown" => "Built-in Markdown",
+            "子文件需要位于主文件目录或其下级目录中" => {
+                "The chapter must be inside the main file's directory."
+            }
+            "请安装 TeX Live、MacTeX 或 MiKTeX" => "Install TeX Live, MacTeX or MiKTeX",
+            _ => key,
+        }
+    }
+    pub fn status_text(&self) -> String {
+        let text = self.status.lines().next().unwrap_or_default();
+        if self.settings.english {
+            if text.starts_with("编译失败 · ") {
+                return self.tr(text.trim_start_matches("编译失败 · ")).into();
+            }
+            if text.starts_with("停止编辑 ") {
+                return format!("Build after {} s of inactivity", self.settings.delay);
+            }
+            if text.starts_with("已定位到第 ") {
+                return format!("Line {}", text.split_whitespace().nth(1).unwrap_or(""));
+            }
+            if text.starts_with("项目中有 ") {
+                return format!("{} documents", self.project.files.len());
+            }
+            if text.starts_with("自动编译延迟已设为") {
+                return format!("Auto-build delay: {} s", self.settings.delay);
+            }
+            if let Some(path) = text.strip_prefix("主文件 · ") {
+                return format!("Main file · {path}");
+            }
+            if let Some(out) = &self.preview {
+                if text.ends_with(" 页") {
+                    return format!("{} · {} pages", self.tr(&out.engine), self.images.len());
+                }
+            }
+        }
+        self.tr(text).into()
+    }
+}

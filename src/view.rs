@@ -3,21 +3,21 @@ use crate::header::{glyph, Chrome, HEIGHT};
 use gpui::prelude::FluentBuilder;
 use settings::THEMES;
 
-fn row() -> Div {
+pub(crate) fn row() -> Div {
     div().flex().items_center().gap_2()
 }
-fn column() -> Div {
+pub(crate) fn column() -> Div {
     div().flex().flex_col().min_h_0().min_w_0()
 }
-fn spacer() -> Div {
+pub(crate) fn spacer() -> Div {
     div().flex_1()
 }
 
 impl Workspace {
-    fn button(
+    pub(crate) fn button(
         &self,
         id: impl Into<ElementId>,
-        label: impl Into<SharedString>,
+        label: &'static str,
         cmd: Command,
         active: bool,
         cx: &Context<Self>,
@@ -41,17 +41,17 @@ impl Workspace {
                 }))
             })
             .hover(move |b| b.bg(Rgba { a: 0.18, ..accent }).text_color(accent))
-            .child(label.into())
+            .child(self.tr(label))
             .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
     }
-    fn line(&self) -> Rgba {
+    pub(crate) fn line(&self) -> Rgba {
         rgb(if self.settings.dark() {
             0x414552
         } else {
             0xd9e2e8
         })
     }
-    fn icon(
+    pub(crate) fn icon(
         &self,
         path: &'static str,
         tip: &'static str,
@@ -59,6 +59,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let accent = self.settings.accent();
+        let tip = self.tr(tip);
         let disabled = match cmd {
             Command::Export => self.preview.is_none(),
             Command::Clean => self.busy || self.path.is_none(),
@@ -66,6 +67,8 @@ impl Workspace {
         };
         let active = match cmd {
             Command::Preferences => self.preferences,
+            Command::Math => self.math_open,
+            Command::Toggle(p) => self.panels[p as usize],
             Command::NewMenu => self.new_menu,
             Command::Build => true,
             _ => false,
@@ -116,7 +119,7 @@ impl Workspace {
                 div()
                     .font_weight(FontWeight::BOLD)
                     .text_color(self.settings.accent())
-                    .child(label),
+                    .child(self.tr(label)),
             )
     }
     fn font_row(&self, f: Family, cx: &Context<Self>) -> Div {
@@ -142,7 +145,7 @@ impl Workspace {
             .cursor_pointer()
             .on_click(cx.listener(move |app, _, w, cx| app.handle(Command::FontList(f), w, cx)))
             .child(div().flex_1().truncate().child(if font.is_empty() {
-                "默认字体".to_owned()
+                self.tr("默认字体").to_owned()
             } else {
                 font.clone()
             }))
@@ -157,7 +160,7 @@ impl Workspace {
             ));
         let mut block = column().flex_shrink_0().gap_1().child(
             row()
-                .child(div().w(px(60.)).child(label))
+                .child(div().w(px(60.)).child(self.tr(label)))
                 .child(dropdown)
                 .child(self.button(("smaller", id), "−", Command::Size(f, -1), false, cx))
                 .child(format!("{size} {unit}"))
@@ -188,7 +191,7 @@ impl Workspace {
                             })
                             .hover(move |v| v.bg(Rgba { a: 0.12, ..accent }))
                             .child(if i == 0 {
-                                "默认字体".to_owned()
+                                self.tr("默认字体").to_owned()
                             } else {
                                 name.clone()
                             })
@@ -200,6 +203,67 @@ impl Workspace {
             block = block.child(list);
         }
         block
+    }
+    pub fn build_state(&self) -> (&'static str, &'static str, Rgba) {
+        if self.busy {
+            ("icons/loader-circle.svg", "编译中", self.settings.accent())
+        } else if self.timer.is_some() {
+            ("icons/loader.svg", "等待编译", self.icon_ink())
+        } else if !self.issues.is_empty() && self.preview.is_some() {
+            ("icons/triangle-alert.svg", "编译警告", rgb(0xcd8122))
+        } else if !self.issues.is_empty() {
+            ("icons/circle-x.svg", "编译失败", rgb(0xd45153))
+        } else if self.preview.is_some() {
+            ("icons/circle-check.svg", "编译成功", rgb(0x299863))
+        } else {
+            ("icons/info.svg", "待编译", self.icon_ink())
+        }
+    }
+    fn build_indicator(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let (icon, text, color) = self.build_state();
+        let mut label = self.tr(text).to_string();
+        if !self.issues.is_empty() && !self.busy {
+            label.push_str(&format!(" ({})", self.issues.len()));
+        }
+        row()
+            .id("build-indicator")
+            .cursor_pointer()
+            .text_color(color)
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(glyph(icon, 16., color))
+            .child(label)
+            .on_click(cx.listener(|app, _, w, cx| app.handle(Command::Tab(Tab::Issues), w, cx)))
+    }
+    fn math_panel(&self, cx: &Context<Self>) -> Div {
+        let mut panel = column()
+            .px_4()
+            .py_2()
+            .gap_2()
+            .border_b_1()
+            .border_color(self.line());
+        for (label, indices) in [
+            ("常用公式", 0..10),
+            ("希腊字母", 10..23),
+            ("数学符号", 23..math::ITEMS.len()),
+        ] {
+            let mut group = row().flex_wrap().gap_1().child(
+                div()
+                    .text_sm()
+                    .text_color(self.settings.accent())
+                    .child(self.tr(label)),
+            );
+            for i in indices {
+                group = group.child(self.button(
+                    ("formula-item", i),
+                    math::ITEMS[i].0,
+                    Command::Insert(i),
+                    false,
+                    cx,
+                ));
+            }
+            panel = panel.child(group);
+        }
+        panel
     }
     fn settings_panel(&self, cx: &Context<Self>) -> Div {
         let s = &self.settings;
@@ -215,7 +279,7 @@ impl Workspace {
                     .border_color(if i == s.theme { s.accent() } else { rgba(0) })
                     .cursor_pointer()
                     .child(div().size_4().rounded_full().bg(rgb(color)))
-                    .child(name)
+                    .child(self.tr(name))
                     .on_click(
                         cx.listener(move |app, _, w, cx| app.handle(Command::Theme(i), w, cx)),
                     ),
@@ -226,47 +290,180 @@ impl Workspace {
             .child(
                 row()
                     .flex_wrap()
-                    .child("停笔后")
-                    .child(div().w(px(74.)).child(Input::new(&self.delay_input)))
-                    .child("秒自动编译")
-                    .child(self.button("delay", "应用", Command::Delay, false, cx)),
+                    .child(glyph("icons/loader-circle.svg", 18., s.accent()))
+                    .child(self.tr("自动编译延迟"))
+                    .child(spacer())
+                    .child(div().w(px(70.)).child(Input::new(&self.delay_input)))
+                    .child(self.tr("秒"))
+                    .child(self.button("delay", "应用", Command::Delay, true, cx)),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .child(format!("当前延迟 {} 秒 · 可设 1–3600 秒", s.delay)),
-            );
+            .child(div().text_xs().opacity(0.8).child(format!(
+                "{} · {} s  /  1–3600 s",
+                self.tr("当前延迟"),
+                s.delay
+            )));
         if self.distributions.is_empty() {
-            tex = tex.child("未检测到 LaTeX 发行版");
+            tex = tex.child(self.tr("未检测到 LaTeX 发行版"));
         }
         for (root, bin, engines) in &self.distributions {
-            tex = tex.child(
-                div()
-                    .text_sm()
-                    .child(format!("安装路径  {}", root.display())),
-            );
-            if root != bin {
-                tex = tex.child(
+            let mut tags = row().flex_wrap();
+            for name in engines {
+                tags = tags.child(
                     div()
-                        .text_sm()
-                        .child(format!("程序路径  {}", bin.display())),
+                        .text_xs()
+                        .rounded_full()
+                        .px_2()
+                        .py_1()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(s.accent())
+                        .bg(Rgba {
+                            a: 0.13,
+                            ..s.accent()
+                        })
+                        .child(*name),
                 );
             }
-            tex = tex.child(div().text_sm().child(engines.join("  ·  ")));
+            let title = if root.to_string_lossy().to_lowercase().contains("texlive") {
+                format!(
+                    "TeX Live  {}",
+                    root.file_name().unwrap_or_default().to_string_lossy()
+                )
+            } else if root.to_string_lossy().to_lowercase().contains("miktex") {
+                "MiKTeX".to_string()
+            } else {
+                "TeX".to_string()
+            };
+            let mut info = column()
+                .p_3()
+                .rounded_lg()
+                .gap_2()
+                .border_1()
+                .border_color(self.line())
+                .bg(rgb(if s.dark() { 0x22232c } else { 0xffffff }))
+                .child(
+                    row()
+                        .child(glyph("icons/circle-check.svg", 18., rgb(0x439c66)))
+                        .child(div().font_weight(FontWeight::BOLD).child(title)),
+                )
+                .child(tags);
+            for (label, path) in [("安装路径", root), ("程序路径", bin)] {
+                let value = path.display().to_string();
+                info = info.child(
+                    row()
+                        .child(glyph("icons/folder.svg", 15., self.icon_ink()))
+                        .child(div().text_xs().child(self.tr(label)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .id(SharedString::from(format!("{label}{value}")))
+                                .truncate()
+                                .text_xs()
+                                .cursor_pointer()
+                                .child(value.clone())
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(value.clone()))
+                                }),
+                        ),
+                );
+            }
+            tex = tex.child(info);
         }
+        let cli = s.typst_cli.is_some();
+        let typst = self
+            .card("Typst")
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(self.button("builtin", "内置", Command::Typst(false), !cli, cx))
+                    .child(self.button("system", "系统", Command::Typst(true), cli, cx))
+                    .child(spacer())
+                    .child(self.button("browse", "选择程序", Command::BrowseTypst, false, cx)),
+            )
+            .child(div().text_sm().child(if self.typst_version.is_empty() {
+                self.tr("未检测到系统 Typst").to_string()
+            } else {
+                self.typst_version.clone()
+            }))
+            .child(
+                div().text_xs().child(
+                    self.typst_path
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default(),
+                ),
+            );
         let content = column()
             .gap_3()
             .p_4()
+            .child(
+                self.card("界面语言").child(
+                    row()
+                        .child(self.button(
+                            "zh",
+                            "简体中文",
+                            Command::Language(false),
+                            !s.english,
+                            cx,
+                        ))
+                        .child(self.button(
+                            "en",
+                            "English",
+                            Command::Language(true),
+                            s.english,
+                            cx,
+                        )),
+                ),
+            )
             .child(self.card("主题颜色").child(colors))
             .child(
                 self.card("界面与编辑器")
                     .child(self.font_row(Family::Ui, cx))
-                    .child(self.font_row(Family::Editor, cx)),
+                    .child(self.font_row(Family::Editor, cx))
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .child(self.button(
+                                "lines",
+                                "显示行号",
+                                Command::Lines,
+                                s.line_numbers,
+                                cx,
+                            ))
+                            .child(self.button(
+                                "sync",
+                                "同步滚动",
+                                Command::LinkedScroll,
+                                s.linked_scroll,
+                                cx,
+                            ))
+                            .child(self.button("wrap", "自动换行", Command::Wrap, s.wrap, cx))
+                            .child(self.button(
+                                "guides",
+                                "缩进参考线",
+                                Command::Guides,
+                                s.guides,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        row()
+                            .child(self.tr("Tab 空格数"))
+                            .child(spacer())
+                            .child(self.button("less-spaces", "−", Command::Spaces(-1), false, cx))
+                            .child(s.spaces.to_string())
+                            .child(self.button("more-spaces", "+", Command::Spaces(1), false, cx)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .child(self.tr("自动换行仅影响显示，保留原文件的换行。")),
+                    ),
             )
             .child(
                 self.card("Markdown 排版 · A4")
                     .child(self.font_row(Family::Markdown, cx)),
             )
+            .child(typst)
             .child(tex);
         column()
             .size_full()
@@ -274,7 +471,7 @@ impl Workspace {
                 row()
                     .px_4()
                     .h(px(48.))
-                    .child(div().font_weight(FontWeight::BOLD).child("设置"))
+                    .child(div().font_weight(FontWeight::BOLD).child(self.tr("设置")))
                     .child(spacer())
                     .child(self.button("done", "完成", Command::Preferences, true, cx)),
             )
@@ -296,13 +493,6 @@ impl Render for Workspace {
         } else {
             (0xeff3f6, 0xffffff, 0xdce4eb, 0x213040, 0x617386)
         };
-        let name = self
-            .path
-            .as_deref()
-            .and_then(Path::file_name)
-            .and_then(|n| n.to_str())
-            .unwrap_or("未命名");
-        let title = format!("{}{}", name, if self.dirty(cx) { "  •" } else { "" });
         let button = |id, label, cmd, active| self.button(id, label, cmd, active, cx);
         let chrome = Chrome::current(w);
         #[cfg(test)]
@@ -347,7 +537,29 @@ impl Render for Workspace {
                 Command::Save(true),
                 cx,
             ))
+            .child(div().w(px(1.)).h(px(20.)).bg(rgb(line)))
+            .child(self.icon("formula", "公式与符号", Command::Math, cx))
+            .child(self.icon("icons/replace.svg", "查找与替换", Command::Find, cx))
             .child(self.header_space(chrome, cx))
+            .child(
+                row()
+                    .gap_1()
+                    .rounded_lg()
+                    .bg(rgb(base))
+                    .child(self.icon(
+                        "icons/panel-left.svg",
+                        "侧栏",
+                        Command::Toggle(Panel::Sidebar),
+                        cx,
+                    ))
+                    .child(self.icon("editor", "编辑器", Command::Toggle(Panel::Editor), cx))
+                    .child(self.icon(
+                        "icons/panel-right.svg",
+                        self.tr("预览"),
+                        Command::Toggle(Panel::Preview),
+                        cx,
+                    )),
+            )
             .when(self.format == Format::Latex, |b| {
                 b.child(
                     row()
@@ -371,7 +583,12 @@ impl Render for Workspace {
                 ))
             })
             .when(self.format != Format::Latex, |b| {
-                b.child(div().text_sm().text_color(rgb(muted)).child("实时预览"))
+                b.child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(muted))
+                        .child(self.tr("实时预览")),
+                )
             })
             .child(self.icon(
                 if self.busy {
@@ -417,43 +634,26 @@ impl Render for Workspace {
                 s.editor.clone().into()
             });
         let source = column()
+            .debug_selector(|| "source-pane".into())
             .flex_1()
             .h_full()
             .bg(rgb(card))
             .border_r_1()
             .border_color(rgb(line))
-            .child(
-                row()
-                    .px_4()
-                    .h(px(44.))
-                    .border_b_1()
-                    .border_color(rgb(line))
-                    .child(
-                        div()
-                            .text_color(s.accent())
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.format.info().0),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .text_color(rgb(muted))
-                            .child(title),
-                    ),
-            )
             .child(div().flex_1().min_h_0().p_3().child(editor));
-        let count = self.preview.as_ref().map_or(0, |o| o.pages.len());
+        let count = self.images.len();
         let controls = row()
-            .px_3()
+            .gap_1()
+            .text_sm()
+            .px_2()
             .h(px(44.))
             .bg(rgb(card))
             .border_b_1()
             .border_color(rgb(line))
             .child(if self.format == Format::Markdown {
-                "预览 · A4"
+                self.tr("预览 · A4")
             } else {
-                "预览"
+                self.tr("预览")
             })
             .child(spacer())
             .child(self.icon("icons/chevron-left.svg", "上一页", Command::Page(-1), cx))
@@ -463,7 +663,7 @@ impl Render for Workspace {
             .child(format!("{}%", self.zoom))
             .child(button("plus", "+", Command::Zoom(10), false));
         let mut paper = div()
-            .id("paper")
+            .id(("paper", self.id))
             .track_scroll(&self.paper_scroll)
             .debug_selector(|| "paper-scroll".into())
             .flex_1()
@@ -471,28 +671,28 @@ impl Render for Workspace {
             .overflow_scroll()
             .px_4()
             .pb_4();
-        if let Some(image) = &self.image {
-            let width = (f32::from(w.viewport_size().width) * 0.5 - 36.) * self.zoom as f32 / 100.;
-            paper = paper.child(
-                div()
-                    .debug_selector(|| "page-box".into())
-                    .w(px(width))
-                    .h(px(width * self.aspect))
-                    .bg(rgb(0xffffff))
-                    .child(
-                        img(image.clone())
-                            .debug_selector(|| "page-image".into())
-                            .w(px(width))
-                            .h(px(width * self.aspect)),
-                    ),
-            );
+        let width = self.page_width(w);
+        if !self.images.is_empty() {
+            paper = paper.flex().flex_col().gap(px(scroll::GAP));
+            for (index, (image, aspect)) in self.images.iter().enumerate() {
+                let height = width * aspect;
+                paper = paper.child(
+                    div()
+                        .flex_shrink_0()
+                        .when(index == 0, |v| v.debug_selector(|| "page-box".into()))
+                        .w(px(width))
+                        .h(px(height))
+                        .bg(rgb(0xffffff))
+                        .child(
+                            img(image.clone())
+                                .when(index == 0, |v| v.debug_selector(|| "page-image".into()))
+                                .w(px(width))
+                                .h(px(height)),
+                        ),
+                );
+            }
         } else {
-            paper = paper.child(
-                div()
-                    .p_5()
-                    .text_color(rgb(muted))
-                    .child(self.status.clone()),
-            );
+            paper = paper.child(div().p_5().text_color(rgb(muted)).child(self.status_text()));
         }
         let preview = column().flex_1().h_full().when_else(
             self.preferences,
@@ -505,6 +705,11 @@ impl Render for Workspace {
             .text_color(rgb(ink))
             .text_size(px(s.ui_size as f32))
             .when(!s.ui.is_empty(), |v| v.font_family(s.ui.clone()))
+            .on_action(cx.listener(|s, _: &NextDocument, w, cx| s.cycle(1, w, cx)))
+            .on_action(cx.listener(|s, _: &PreviousDocument, w, cx| s.cycle(-1, w, cx)))
+            .on_action(
+                cx.listener(|s, _: &CloseDocument, w, cx| s.handle(Command::CloseDoc(s.id), w, cx)),
+            )
             .on_action(cx.listener(|s, _: &Open, w, cx| s.handle(Command::Open, w, cx)))
             .on_action(cx.listener(|s, _: &Save, w, cx| s.handle(Command::Save(false), w, cx)))
             .on_action(cx.listener(|s, _: &SaveAs, w, cx| s.handle(Command::Save(true), w, cx)))
@@ -513,8 +718,21 @@ impl Render for Workspace {
                 cx.listener(|s, _: &Preferences, w, cx| s.handle(Command::Preferences, w, cx)),
             )
             .child(toolbar)
+            .child(self.name_bar(cx).bg(rgb(card)))
             .when(self.new_menu, |v| v.child(bar))
-            .child(div().flex().flex_1().min_h_0().child(source).child(preview))
+            .when(self.math_open, |v| v.child(self.math_panel(cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.panels[0] && !self.preferences, |v| {
+                        v.child(self.sidebar(cx))
+                    })
+                    .when(self.panels[1], |v| v.child(source))
+                    .when(self.panels[2] || self.preferences, |v| v.child(preview))
+                    .child(self.scroll_probe(width, cx)),
+            )
             .child(
                 row()
                     .px_4()
@@ -524,15 +742,23 @@ impl Render for Workspace {
                     .border_color(rgb(line))
                     .text_color(rgb(muted))
                     .text_sm()
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .child(self.status.lines().next().unwrap_or_default().to_owned()),
-                    )
+                    .flex_shrink_0()
+                    .child(self.build_indicator(cx))
+                    .child(div().flex_1().truncate().child(self.status_text()))
+                    .child({
+                        let pos = self.editor.read(cx).cursor_position();
+                        format!(
+                            "{} {}  ·  {} {}",
+                            self.tr("行"),
+                            pos.line + 1,
+                            self.tr("列"),
+                            pos.character + 1
+                        )
+                    })
                     .child(format!(
-                        "{} 字符   ·   UTF-8",
-                        self.editor.read(cx).value().chars().count()
+                        "{} {}   ·   UTF-8",
+                        self.editor.read(cx).value().chars().count(),
+                        self.tr("字符")
                     )),
             )
     }

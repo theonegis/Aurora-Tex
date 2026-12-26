@@ -20,7 +20,7 @@ fn literal(text: &str) -> String {
     out
 }
 
-pub fn convert(input: &str, font: &str, size: u8) -> String {
+pub fn convert(input: &str, font: &str, size: u8, offsets: &mut Vec<(usize, usize)>) -> String {
     let preferred = if font.is_empty() {
         String::new()
     } else {
@@ -36,7 +36,9 @@ pub fn convert(input: &str, font: &str, size: u8) -> String {
     let mut links = Vec::new();
     let options =
         Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
-    for event in Parser::new_ext(input, options) {
+    let starts: Vec<_> = input.match_indices('\n').map(|(n, _)| n).collect();
+    for (event, range) in Parser::new_ext(input, options).into_offset_iter() {
+        offsets.push((out.len(), starts.partition_point(|&n| n < range.start)));
         match event {
             Event::Start(tag) => match tag {
                 Tag::Heading { level, .. } => {

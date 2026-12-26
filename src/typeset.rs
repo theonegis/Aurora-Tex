@@ -52,17 +52,69 @@ static COMPILER: LazyLock<Mutex<(TypstEngine, Inputs)>> = LazyLock::new(|| {
     Mutex::new((engine, inputs))
 });
 
-pub fn typeset(text: String, root: &Path) -> anyhow::Result<PagedDocument> {
+pub fn typeset(
+    text: String,
+    root: &Path,
+) -> anyhow::Result<(PagedDocument, Vec<crate::issues::Issue>, Source)> {
     let id = FileId::new(None, VirtualPath::new("/__aurora_editor__.typ"));
     let guard = COMPILER
         .lock()
         .map_err(|_| anyhow::anyhow!("排版引擎异常"))?;
     let (engine, inputs) = &*guard;
+    let main = Source::new(id, text);
     *inputs.0.write().unwrap() = Some(Snapshot {
-        main: Source::new(id, text),
+        main: main.clone(),
         files: FileSystemResolver::new(root.into()),
     });
-    let result = engine.compile(id).output;
+    let compiled = engine.compile(id);
+    let warnings = compiled
+        .warnings
+        .iter()
+        .map(|item| {
+            let file = item.span.id();
+            let path = file
+                .filter(|f| *f != id)
+                .and_then(|f| f.vpath().resolve(root));
+            let line = file.and_then(|f| {
+                let src = inputs.resolve_source(f).ok()?;
+                let pos = src.range(item.span)?.start;
+                Some(src.text()[..pos].matches('\n').count())
+            });
+            crate::issues::Issue::warning(path, line, item.message.to_string())
+        })
+        .collect();
+    let result = compiled.output;
+    let result = result.map_err(|err| {
+        if let typst_as_lib::TypstAsLibError::TypstSource(errors) = &err {
+            let mut issues = vec![];
+            for error in errors.iter().take(20) {
+                let file = error.span.id();
+                let path = file
+                    .filter(|f| *f != id)
+                    .and_then(|f| f.vpath().resolve(root));
+                let line = file.and_then(|f| {
+                    let source = inputs.resolve_source(f).ok()?;
+                    let range = source.range(error.span)?;
+                    Some(
+                        source.text()[..range.start]
+                            .bytes()
+                            .filter(|b| *b == b'\n')
+                            .count(),
+                    )
+                });
+                let mut item = crate::issues::Issue::new(path, line, error.message.to_string());
+                if let Some(hint) = error.hints.first() {
+                    item.detail.push(' ');
+                    item.detail.push_str(hint);
+                }
+                issues.push(item);
+            }
+            if !issues.is_empty() {
+                return anyhow::Error::new(crate::issues::Issues(issues));
+            }
+        }
+        anyhow::anyhow!("{err}")
+    });
     *inputs.0.write().unwrap() = None;
-    result.map_err(|e| anyhow::anyhow!("{e}"))
+    result.map(|doc| (doc, warnings, main))
 }

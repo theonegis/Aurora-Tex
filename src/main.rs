@@ -1,10 +1,23 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod anchors;
+mod documents;
+use documents::Document;
 mod engine;
 mod header;
 mod icons;
+mod issues;
+mod language;
+mod math;
+mod project;
+mod sidebar;
+mod system_typst;
+use sidebar::{Panel, Tab};
 mod latex_build;
 mod markdown;
 use std::time::Duration;
+// Pinned chapters share a build directory, even if one of their tabs closes mid-build.
+static TEX_WORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+mod scroll;
 mod settings;
 mod typeset;
 mod view;
@@ -22,7 +35,19 @@ use std::{
     sync::Arc,
 };
 
-actions!(aurora, [Open, Save, Build, Preferences, SaveAs]);
+actions!(
+    aurora,
+    [
+        Open,
+        Save,
+        Build,
+        Preferences,
+        SaveAs,
+        NextDocument,
+        PreviousDocument,
+        CloseDocument
+    ]
+);
 
 fn write_atomic(path: &Path, data: &[u8]) -> anyhow::Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
@@ -44,6 +69,30 @@ enum Family {
 #[derive(Clone, Copy)]
 enum Command {
     New(Format),
+    SelectDoc(usize),
+    CloseDoc(usize),
+    LinkedScroll,
+    Lines,
+    Wrap,
+    Guides,
+    Spaces(i8),
+    Language(bool),
+    Typst(bool),
+    BrowseTypst,
+    Math,
+    Insert(usize),
+    Find,
+    Toggle(Panel),
+    Tab(Tab),
+    Folder,
+    Refresh,
+    File(usize),
+    Master(usize),
+    Jump(usize),
+    Issue(usize),
+    Rename,
+    CommitName,
+    CancelName,
     Open,
     Save(bool),
     Build,
@@ -61,50 +110,52 @@ enum Command {
     Clean,
 }
 struct Workspace {
+    active: Document,
+    others: Vec<Document>,
+    next_id: usize,
+    tab_scroll: ScrollHandle,
     #[cfg(test)]
     test_chrome: Option<header::Chrome>,
     header_press: Option<Point<Pixels>>,
-    editor: Entity<InputState>,
-    subscription: Subscription,
-    format: Format,
-    path: Option<PathBuf>,
-    saved: String,
+    project: project::Project,
+    math_open: bool,
+    typst_path: Option<PathBuf>,
+    typst_version: String,
+    tab: Tab,
+    panels: [bool; 3],
+    rename: Option<(Entity<InputState>, Subscription)>,
     settings: Settings,
     fonts: Vec<String>,
     font_list: Option<Family>,
     preferences: bool,
     new_menu: bool,
-    revision: u64,
-    busy: bool,
-    preview: Option<Output>,
-    page: usize,
-    image: Option<Arc<Image>>,
-    aspect: f32,
-    paper_scroll: ScrollHandle,
-    zoom: i32,
-    status: String,
     distributions: Vec<(PathBuf, PathBuf, Vec<&'static str>)>,
     delay_input: Entity<InputState>,
-    timer: Option<Task<()>>,
-    queued: bool,
 }
 impl Workspace {
     fn input(
         window: &mut Window,
         cx: &mut Context<Self>,
         text: String,
+        id: usize,
+        settings: &Settings,
     ) -> (Entity<InputState>, Subscription) {
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
-                .multi_line(true)
-                .searchable(true)
-                .soft_wrap(true)
+                .code_editor("text")
+                .line_number(settings.line_numbers)
+                .indent_guides(settings.guides)
+                .soft_wrap(settings.wrap)
+                .tab_size(documents::indent(settings))
                 .default_value(text)
         });
-        let sub = cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
+        let sub = cx.subscribe(&editor, move |app, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.invalidate();
-                this.schedule(cx);
+                app.for_document(id, |this, _| {
+                    this.headings = project::headings(this.format, &this.editor.read(cx).value());
+                    this.invalidate();
+                    this.schedule(cx);
+                });
                 cx.notify();
             }
         });
@@ -119,50 +170,51 @@ impl Workspace {
         fonts.insert(0, String::new());
         let format = Format::Markdown;
         let saved = format.info().2.to_string();
-        let (editor, subscription) = Self::input(window, cx, saved.clone());
+
         let distributions = engine::distributions();
         let delay_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(settings.delay.to_string())
                 .validate(|text, _| text.len() <= 4 && text.bytes().all(|b| b.is_ascii_digit()))
         });
+        let typst_path = settings.typst_cli.clone().or_else(system_typst::detect);
+        let typst_version = typst_path
+            .as_deref()
+            .and_then(|p| system_typst::version(p).ok())
+            .unwrap_or_default();
         let mut app = Self {
+            active: Document::new(0, None, format, saved, window, &settings, cx),
+            others: vec![],
+            next_id: 1,
+            tab_scroll: ScrollHandle::new(),
+            typst_path,
+            typst_version,
+            math_open: false,
             #[cfg(test)]
             test_chrome: None,
             header_press: None,
-            editor,
-            subscription,
-            format,
-            path: None,
-            saved,
+            project: Default::default(),
+            tab: Tab::Outline,
+            panels: [true, true, true],
+            rename: None,
             settings,
             fonts,
             font_list: None,
             preferences: false,
             new_menu: false,
-            revision: 0,
-            busy: false,
-            preview: None,
-            page: 0,
-            image: None,
-            aspect: 1.,
-            paper_scroll: ScrollHandle::new(),
-            zoom: 100,
-            status: String::new(),
             distributions,
             delay_input,
-            timer: None,
-            queued: false,
         };
-        if let Some(path) = std::env::args_os()
+        for path in std::env::args_os()
             .skip(1)
             .map(PathBuf::from)
-            .find(|p| p.is_file())
+            .filter(|p| p.is_file() && Format::detect(p).is_some())
         {
             if let Err(e) = app.open(path, window, cx) {
                 app.status = e.to_string();
             }
-        } else {
+        }
+        if app.id == 0 {
             app.build(cx);
         }
         app.editor.read(cx).focus_handle(cx).focus(window);
@@ -185,31 +237,14 @@ impl Workspace {
             "等待实时预览…".into()
         };
         let timer = cx.background_executor().timer(delay);
+        let id = self.id;
         self.timer = Some(cx.spawn(async move |this, cx| {
             timer.await;
             let _ = this.update(cx, |app, cx| {
-                app.build(cx);
+                app.for_document(id, |a, _| a.build(cx));
                 cx.notify();
             });
         }));
-    }
-    fn invalidate(&mut self) {
-        self.timer = None;
-        self.queued = false;
-        self.revision += 1;
-        self.preview = None;
-    }
-    fn dirty(&self, cx: &App) -> bool {
-        self.editor.read(cx).value().as_str() != self.saved
-    }
-    fn confirm(&self, cx: &App) -> bool {
-        !self.dirty(cx)
-            || rfd::MessageDialog::new()
-                .set_title("AuroraTex")
-                .set_description("当前文档有未保存的修改。确定放弃修改吗？")
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show()
-                == rfd::MessageDialogResult::Yes
     }
     fn load(
         &mut self,
@@ -219,18 +254,15 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.invalidate();
-        self.preferences = false;
-        self.image = None;
-        self.page = 0;
-        self.paper_scroll.set_offset(Point::default());
-        self.path = path;
-        self.format = format;
-        self.saved = text;
-        (self.editor, self.subscription) = Self::input(w, cx, self.saved.clone());
-        self.editor.read(cx).focus_handle(cx).focus(w);
-        self.status = "已就绪".into();
-        if format != Format::Latex {
+        let id = self.next_id;
+        self.next_id += 1;
+        let doc = Document::new(id, path, format, text, w, &self.settings, cx);
+        let old = std::mem::replace(&mut self.active, doc);
+        if old.id != 0 || old.dirty(cx) || old.path.is_some() {
+            self.others.push(old);
+        }
+        self.focus_document(w, cx);
+        if format != Format::Latex || self.settings.latex_auto {
             self.build(cx);
         }
     }
@@ -241,19 +273,31 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         let path = path.canonicalize()?;
+        if let Some(id) = self.document_at(&path) {
+            self.select_doc(id, w, cx);
+            return Ok(());
+        }
         let format = Format::detect(&path)
             .ok_or_else(|| anyhow::anyhow!("请选择 .md、.typ 或 .tex 文件"))?;
         let text = fs::read_to_string(&path)?;
         self.load(Some(path), format, text, w, cx);
         Ok(())
     }
-    fn save(&mut self, as_new: bool, cx: &mut Context<Self>) -> anyhow::Result<()> {
-        let (name, ext, _) = self.format.info();
+    fn save(
+        &mut self,
+        as_new: bool,
+        name: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let (label, ext, _) = self.format.info();
         let path = if as_new { None } else { self.path.clone() };
         let Some(mut path) = path.or_else(|| {
             rfd::FileDialog::new()
-                .add_filter(name, &[ext])
-                .set_file_name(format!("文稿.{ext}"))
+                .add_filter(label, &[ext])
+                .set_file_name(
+                    name.map(str::to_owned)
+                        .unwrap_or_else(|| format!("{}.{ext}", self.tr("文稿"))),
+                )
                 .save_file()
         }) else {
             return Ok(());
@@ -266,6 +310,11 @@ impl Workspace {
             Format::detect(&path) == Some(self.format),
             "文件扩展名应为 .{ext}"
         );
+        anyhow::ensure!(
+            self.document_at(&path.canonicalize().unwrap_or_else(|_| path.clone()))
+                .is_none_or(|id| id == self.id),
+            "该文件已在其他标签中打开"
+        );
         let text = self.editor.read(cx).value().to_string();
         write_atomic(&path, text.as_bytes())?;
         let changed = self.path.as_ref() != Some(&path);
@@ -277,18 +326,9 @@ impl Workspace {
         self.status = "已保存".into();
         if changed {
             self.schedule(cx);
+            self.project.refresh()?;
         }
         Ok(())
-    }
-    fn show_page(&mut self) {
-        self.image = self
-            .preview
-            .as_ref()
-            .and_then(|o| o.pages.get(self.page))
-            .map(|png| {
-                self.aspect = engine::aspect(png);
-                Arc::new(Image::from_bytes(ImageFormat::Png, png.clone()))
-            });
     }
     fn build(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
@@ -304,37 +344,92 @@ impl Workspace {
             self.path.clone(),
             self.editor.read(cx).value().to_string(),
         );
+        let target = self.project.target(path.as_deref()).map(Path::to_owned);
+        let mut buffers = vec![];
+        if format == Format::Latex && target.is_some() && target == self.project.master {
+            for doc in self.documents().filter(|d| d.format == Format::Latex) {
+                if let Some(p) = &doc.path {
+                    if self.project.target(Some(p)) == target.as_deref()
+                        && (doc.id == self.id || doc.dirty(cx))
+                    {
+                        buffers.push((p.clone(), doc.editor.read(cx).value().to_string()));
+                    }
+                }
+            }
+        }
+        let main = target.clone();
+        let cli = self.settings.typst_cli.clone();
         let font = self.settings.markdown.clone();
         let size = self.settings.markdown_size;
-        let task = cx
-            .background_executor()
-            .spawn(async move { engine::compile(format, source, path, (&font, size)) });
+        let task = cx.background_executor().spawn(async move {
+            if let (Format::Typst, Some(exe)) = (format, cli) {
+                return system_typst::compile(&exe, &source, path.as_deref());
+            }
+            let _guard = (format == Format::Latex)
+                .then(|| TEX_WORK.lock().unwrap_or_else(|e| e.into_inner()));
+            if let Some(main) = main.filter(|_| !buffers.is_empty()) {
+                engine::project(&main, &buffers)
+            } else {
+                engine::compile(format, source, path, (&font, size))
+            }
+        });
+        let id = self.id;
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |app, cx| {
-                app.busy = false;
-                if app.revision == revision {
-                    match result {
-                        Ok(out) => {
-                            app.status = if out.pages.is_empty() {
-                                "PDF 已生成，安装 Poppler 可在此预览".into()
-                            } else {
-                                format!("{} · {} 页", out.engine, out.pages.len())
-                            };
-                            app.page = app.page.min(out.pages.len().saturating_sub(1));
-                            app.preview = Some(out);
-                            app.show_page();
-                        }
-                        Err(e) => {
-                            app.preview = None;
-                            app.image = None;
-                            app.status = format!("{e:#}");
+                app.for_document(id, |app, visible| {
+                    app.busy = false;
+                    if app.revision == revision {
+                        match result {
+                            Ok(mut out) => {
+                                app.issues = std::mem::take(&mut out.warnings);
+                                for issue in &mut app.issues {
+                                    if issue.path.is_none() {
+                                        issue.path = target.clone();
+                                    }
+                                }
+                                app.status = if out.pages.is_empty() {
+                                    "PDF 已生成，安装 Poppler 可在此预览".into()
+                                } else {
+                                    format!("{} · {} 页", out.engine, out.pages.len())
+                                };
+                                app.page = app.page.min(out.pages.len().saturating_sub(1));
+                                app.set_pages(&mut out);
+                                app.preview = Some(out);
+                            }
+                            Err(e) => {
+                                app.preview = None;
+                                app.images.clear();
+                                app.issues = e
+                                    .downcast_ref::<issues::Issues>()
+                                    .map(|v| v.0.clone())
+                                    .unwrap_or_else(|| {
+                                        vec![issues::Issue::new(
+                                            target.clone(),
+                                            None,
+                                            format!("{e:#}"),
+                                        )]
+                                    });
+                                for item in &mut app.issues {
+                                    if item.path.is_none() {
+                                        item.path = target.clone();
+                                    }
+                                    if format == Format::Markdown {
+                                        item.line = None;
+                                    }
+                                }
+                                app.status = format!("编译失败 · {}", app.issues[0].summary);
+                                if visible {
+                                    app.panels[0] = true;
+                                    app.tab = Tab::Issues;
+                                }
+                            }
                         }
                     }
-                }
-                if std::mem::take(&mut app.queued) {
-                    app.build(cx);
-                }
+                    if std::mem::take(&mut app.queued) {
+                        app.build(cx);
+                    }
+                });
                 cx.notify();
             });
         })
@@ -350,9 +445,184 @@ impl Workspace {
         use Command::*;
         self.new_menu = matches!(cmd, NewMenu) && !self.new_menu;
         match cmd {
+            LinkedScroll => {
+                self.settings.linked_scroll = !self.settings.linked_scroll;
+                self.active.linked.last_reset();
+                for d in &mut self.others {
+                    d.linked.last_reset();
+                }
+                self.settings.save()?;
+            }
+            SelectDoc(id) => self.select_doc(id, w, cx),
+            CloseDoc(id) => self.close_doc(id, w, cx),
+            Lines | Wrap | Guides | Spaces(_) => {
+                self.configure_editor(cmd, w, cx)?;
+                self.settings.save()?;
+            }
+            Language(english) => {
+                self.settings.english = english;
+                self.settings.apply(cx);
+                self.settings.save()?;
+            }
+            Typst(_) | BrowseTypst => {
+                if matches!(cmd, BrowseTypst) {
+                    let Some(file) = rfd::FileDialog::new().pick_file() else {
+                        return Ok(());
+                    };
+                    self.typst_version = system_typst::version(&file)?;
+                    self.typst_path = Some(file);
+                }
+                self.settings.typst_cli = if matches!(cmd, Typst(false)) {
+                    None
+                } else {
+                    anyhow::ensure!(!self.typst_version.is_empty(), "请选择有效的 Typst 程序");
+                    self.typst_path.clone()
+                };
+                self.settings.save()?;
+                self.refresh_format(Format::Typst, true, cx);
+            }
+            Math => {
+                self.math_open = !self.math_open;
+                self.panels[1] = true;
+                self.preferences = false;
+            }
+            Insert(i) => {
+                let editor = self.editor.read(cx);
+                let value = editor.value();
+                let before = value.get(..editor.cursor()).unwrap_or("");
+                let snippet = math::snippet(i, self.format, before);
+                self.editor.update(cx, |s, cx| {
+                    s.replace(snippet, w, cx);
+                    s.focus(w, cx);
+                });
+                self.math_open = false;
+            }
+            Find => {
+                let visible = self.panels[1];
+                self.panels[1] = true;
+                self.preferences = false;
+                self.math_open = false;
+                let editor = self.editor.clone();
+                let search = move |w: &mut Window, cx: &mut App| {
+                    editor.read(cx).focus_handle(cx).dispatch_action(
+                        &gpui_component::input::Search,
+                        w,
+                        cx,
+                    );
+                };
+                if visible {
+                    search(w, cx);
+                } else {
+                    w.on_next_frame(search);
+                }
+            }
+            Toggle(panel) => {
+                self.preferences = false;
+                let index = panel as usize;
+                if !self.panels[index] || self.panels.iter().filter(|b| **b).count() > 1 {
+                    self.panels[index] = !self.panels[index];
+                } else {
+                    self.status = "至少保留一个面板".into();
+                }
+            }
+            Tab(tab) => {
+                self.tab = tab;
+                self.panels[0] = true;
+                self.preferences = false;
+            }
+            Folder => {
+                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                    self.project = project::Project::scan(folder)?;
+                    self.refresh_format(Format::Latex, true, cx);
+                    self.status = format!("项目中有 {} 份文稿", self.project.files.len());
+                }
+            }
+            Refresh => {
+                let previous = self.project.master.clone();
+                self.project.refresh()?;
+                if self.project.master != previous {
+                    self.refresh_format(Format::Latex, true, cx);
+                }
+            }
+            File(i) => {
+                if let Some(p) = self.project.files.get(i).cloned() {
+                    if self.path.as_ref() != Some(&p) {
+                        self.open(p, w, cx)?;
+                    }
+                }
+            }
+            Master(i) => {
+                if let Some(p) = self.project.files.get(i).cloned() {
+                    anyhow::ensure!(
+                        Format::detect(&p) == Some(Format::Latex),
+                        "请选择 LaTeX 主文件"
+                    );
+                    self.project.master = if self.project.master.as_ref() == Some(&p) {
+                        None
+                    } else {
+                        Some(p)
+                    };
+                    self.refresh_format(Format::Latex, true, cx);
+                    self.status = self
+                        .project
+                        .master
+                        .as_ref()
+                        .map(|p| format!("主文件 · {}", p.display()))
+                        .unwrap_or_else(|| "已取消主文件".into());
+                }
+            }
+            Jump(line) => self.jump(line, w, cx),
+            Issue(i) => {
+                if let Some(issue) = self.issues.get(i).cloned() {
+                    if let Some(path) = issue.path.filter(|p| Some(p) != self.path.as_ref()) {
+                        let path = path.canonicalize()?;
+                        let root = self
+                            .project
+                            .folder
+                            .as_deref()
+                            .filter(|d| self.path.as_ref().is_some_and(|p| p.starts_with(d)))
+                            .or_else(|| self.path.as_deref().and_then(Path::parent));
+                        anyhow::ensure!(
+                            root.is_some_and(|dir| path.starts_with(dir)),
+                            "该错误来自项目以外的文件"
+                        );
+
+                        self.open(path, w, cx)?;
+                    }
+                    if let Some(line) = issue.line {
+                        self.jump(line, w, cx);
+                    }
+                }
+            }
+            Rename => self.begin_name(w, cx),
+            CancelName => {
+                self.rename = None;
+                self.editor.read(cx).focus_handle(cx).focus(w);
+            }
+            CommitName => {
+                let Some((input, _)) = &self.rename else {
+                    return Ok(());
+                };
+                let name = project::filename(&input.read(cx).value(), self.format)?;
+                if let Some(path) = self.path.clone() {
+                    let new = project::rename(&path, &name)?;
+                    if self.project.master.as_ref() == Some(&path) {
+                        self.project.master = Some(new.clone());
+                    }
+                    self.path = Some(new);
+                    self.invalidate();
+                    self.schedule(cx);
+                    self.project.refresh()?;
+                    self.status = "已重命名，请同步检查文稿中的文件引用".into();
+                } else {
+                    self.save(true, Some(&name), cx)?;
+                }
+                self.rename = None;
+                self.editor.read(cx).focus_handle(cx).focus(w);
+            }
             Mode(auto) => {
                 self.settings.latex_auto = auto;
-                self.schedule(cx);
+                self.refresh_format(Format::Latex, false, cx);
                 self.settings.save()?;
             }
             Delay => {
@@ -364,41 +634,47 @@ impl Workspace {
                     .ok_or_else(|| anyhow::anyhow!("请输入 1 到 3600 秒"))?;
                 self.settings.delay = delay;
                 self.settings.save()?;
-                if self.format == Format::Latex && self.settings.latex_auto && self.timer.is_some()
-                {
-                    self.schedule(cx);
+                if self.settings.latex_auto {
+                    self.refresh_format(Format::Latex, false, cx);
                 }
                 self.status = format!("自动编译延迟已设为 {delay} 秒");
             }
             Clean => {
-                anyhow::ensure!(!self.busy, "请等待排版结束");
+                anyhow::ensure!(
+                    !self
+                        .documents()
+                        .any(|d| d.busy && d.format == Format::Latex),
+                    "请等待排版结束"
+                );
                 self.timer = None;
                 self.queued = false;
                 let path = self
-                    .path
-                    .as_deref()
+                    .project
+                    .target(self.path.as_deref())
                     .ok_or_else(|| anyhow::anyhow!("未保存的文稿使用系统临时目录"))?;
+                let _guard = TEX_WORK
+                    .try_lock()
+                    .map_err(|_| anyhow::anyhow!("请等待排版结束"))?;
                 self.status = latex_build::clean(path)?.into();
             }
             NewMenu => self.preferences = false,
             New(f) => {
-                if self.confirm(cx) {
-                    self.load(None, f, f.info().2.into(), w, cx);
-                }
+                self.load(None, f, f.info().2.into(), w, cx);
             }
             Open => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("文稿", &["tex", "typ", "md", "markdown"])
-                    .pick_file()
+                    .add_filter(self.tr("文稿"), &["tex", "typ", "md", "markdown"])
+                    .pick_files()
                 {
-                    if self.confirm(cx) {
-                        self.open(path, w, cx)?;
+                    for file in path {
+                        self.open(file, w, cx)?;
                     }
                 }
             }
-            Save(as_new) => self.save(as_new, cx)?,
+            Save(as_new) => self.save(as_new, None, cx)?,
             Build => {
                 self.preferences = false;
+                self.panels[2] = true;
                 self.build(cx);
             }
             Export => {
@@ -407,11 +683,11 @@ impl Workspace {
                     .as_ref()
                     .ok_or_else(|| anyhow::anyhow!("请先编译预览"))?;
                 let stem = self
-                    .path
-                    .as_deref()
+                    .project
+                    .target(self.path.as_deref())
                     .and_then(Path::file_stem)
                     .and_then(|s| s.to_str())
-                    .unwrap_or("文稿");
+                    .unwrap_or(self.tr("文稿"));
                 if let Some(mut path) = rfd::FileDialog::new()
                     .add_filter("PDF", &["pdf"])
                     .set_file_name(format!("{stem}.pdf"))
@@ -445,13 +721,12 @@ impl Workspace {
                 }
             }
             Page(d) => {
-                if let Some(out) = &self.preview {
+                if !self.images.is_empty() {
                     self.page = self
                         .page
                         .saturating_add_signed(d as isize)
-                        .min(out.pages.len().saturating_sub(1));
-                    self.paper_scroll.set_offset(Point::default());
-                    self.show_page();
+                        .min(self.images.len() - 1);
+                    self.linked.go = Some(self.page);
                 }
             }
             Zoom(d) => self.zoom = (self.zoom + d).clamp(50, 220),
@@ -483,11 +758,8 @@ impl Workspace {
                     _ => unreachable!(),
                 }
                 s.save()?;
-                if self.format == Format::Markdown
-                    && matches!(cmd, Size(Family::Markdown, _) | Font(Family::Markdown, _))
-                {
-                    self.invalidate();
-                    self.schedule(cx);
+                if matches!(cmd, Size(Family::Markdown, _) | Font(Family::Markdown, _)) {
+                    self.refresh_format(Format::Markdown, true, cx);
                 }
             }
         }
@@ -504,6 +776,9 @@ fn main() {
             "ctrl"
         };
         cx.bind_keys([
+            KeyBinding::new("ctrl-tab", NextDocument, None),
+            KeyBinding::new("ctrl-shift-tab", PreviousDocument, None),
+            KeyBinding::new(&format!("{modifier}-w"), CloseDocument, None),
             KeyBinding::new(&format!("{modifier}-s"), Save, None),
             KeyBinding::new(&format!("{modifier}-shift-s"), SaveAs, None),
             KeyBinding::new(&format!("{modifier}-o"), Open, None),
@@ -532,7 +807,10 @@ fn main() {
                 let view = cx.new(|cx| Workspace::new(w, cx));
                 let weak = view.downgrade();
                 w.on_window_should_close(cx, move |_, cx| {
-                    weak.upgrade().is_none_or(|v| v.read(cx).confirm(cx))
+                    weak.upgrade().is_none_or(|v| {
+                        let app = v.read(cx);
+                        app.documents().all(|d| d.confirm(app, cx))
+                    })
                 });
                 cx.new(|cx| Root::new(view, w, cx))
             },
@@ -550,12 +828,7 @@ mod tests {
     #[gpui::test]
     fn chinese_composition(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
-        let (input, cx) = cx.add_window_view(|w, cx| {
-            InputState::new(w, cx)
-                .multi_line(true)
-                .searchable(true)
-                .soft_wrap(true)
-        });
+        let (input, cx) = cx.add_window_view(|w, cx| InputState::new(w, cx).code_editor("text"));
         cx.update(|w, cx| {
             input.update(cx, |state, cx| {
                 state.replace_text_in_range(None, "A🌊", w, cx);
@@ -590,7 +863,7 @@ mod tests {
         );
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
-                assert!(app.image.is_some(), "{}", app.status);
+                assert!(!app.images.is_empty(), "{}", app.status);
                 app.handle(Command::Preferences, w, cx);
                 app.handle(Command::FontList(super::Family::Ui), w, cx);
             })

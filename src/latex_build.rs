@@ -37,6 +37,8 @@ fn generated(name: &str) -> bool {
     matches!(
         name,
         "aurora.tex"
+            | "aurora.synctex"
+            | "aurora.synctex.gz"
             | "aurora.pdf"
             | "aurora.log"
             | "aurora.aux"

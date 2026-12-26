@@ -5,6 +5,17 @@ pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
         let shape = match path {
+            "markdown" => {
+                r#"<rect x="1" y="4" width="22" height="16" rx="3"/><path d="M5 16V8l4 5 4-5v8m5-8v8m-2-2 2 2 2-2"/>"#
+            }
+            "typst" => r#"<path d="M4 8V4h16v4M12 4v13c0 5 7 3 7-1M7 9h10"/>"#,
+            "latex" => {
+                r#"<path d="M2 6V3h12v3M8 3v12M5 15h6m5-5H11v10h5m-5-5h4M17 6l6 10m0-10-6 10"/>"#
+            }
+            "formula" => r#"<path d="M19 7V4H5l8 8-8 8h14v-3"/>"#,
+            "editor" => {
+                r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 9h10M7 12h10M7 15h6"/>"#
+            }
             "save" => {
                 r#"<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v6h8V3M7 21v-8h10v8"/>"#
             }

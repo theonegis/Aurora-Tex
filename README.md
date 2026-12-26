@@ -1,6 +1,6 @@
 # AuroraTex
 
-用 Rust 和 GPUI 编写的中文桌面写作工具。在同一个窗口中编辑 Markdown、Typst 和 LaTeX，左侧写源码，右侧查看分页预览。适合从日常笔记到中文论文的写作。
+用 Rust 和 GPUI 编写的中文桌面写作工具。在同一个窗口中编辑 Markdown、Typst 和 LaTeX，左侧浏览目录和项目文件，中间写源码，右侧连续预览 PDF。适合从日常笔记到中文论文的写作。
 
 ## 开始写作
 
@@ -20,8 +20,26 @@ Markdown 和 Typst 可以离线使用，无需另装 Typst、Pandoc 或 TeX。�
 
 LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开设置可以查看检测到的安装目录、程序路径与可用引擎。排版连续运行两遍，关闭 shell escape。已保存的文稿将临时文件放入文稿同级的 `build/auroratex-文件名.tex/`，工具栏的垃圾桶按钮只清理当前文稿的编译文件，保留其他内容。未保存的文稿使用系统临时目录。安装 Poppler 的 `pdftocairo` 或 `pdftoppm` 可在窗口内预览 LaTeX，缺少预览工具时仍可导出 PDF。请只编译可信来源的文稿。
 
+## 多文档与项目
+
+- 打开文件时可以多选。点击带格式图标的标签切换文稿，编辑内容、撤销记录、PDF、缩放和编译状态随标签保留。圆点表示有未保存的修改。双击文件名可以改名，已有的引用路径需手动更新。
+- 工具栏可分别显示或隐藏侧栏、编辑器和预览。点击「目录」中的标题跳转。「文件」支持选择文件夹和刷新，点击星标指定本次会话的 LaTeX 主文件，再点一次取消。独立的 LaTeX 论文无需指定主文件。
+- 设定主文件后，项目内的 LaTeX 文稿统一以它为编译入口。建议将子文件放在主文件目录内，使用 `\input{chapters/intro}` 引用。编译时用临时副本读取打开标签中尚未保存的修改。修改子文件后请重新编译需要更新的标签。
+- 点击底栏左侧的编译状态查看问题、行号和修复提示。点击可定位的问题跳转到对应文件。底栏还显示光标行列、字符数和编码。
+- 工具栏的公式按钮提供常用公式、希腊字母和符号。LaTeX 与 Typst 插入对应语法，Markdown 插入 Unicode 文本。点击查找按钮后展开替换，可单次替换或全部替换当前文稿。
+
+## 双向同步滚动
+
+「设置 → 界面与编辑器 → 同步滚动」默认开启。两侧都有滚动空间时，滚动任一侧，另一侧会跟随，编辑光标和选区保持原位。定位以视口上方约三分之一处为基准，考虑软换行、页间距和缩放。
+
+- LaTeX 使用 SyncTeX 和 Poppler 的 `pdfinfo` 读取当前文件的源码行与页面位置。
+- 内置 Typst 按字形的源码位置定位。Markdown 在转换时记录原文位置，再通过内置 Typst 获取页内坐标。
+- 系统 Typst、缺少定位数据的文档按滚动进度联动。多栏、浮动图表及长段落内的位置为近似值。切换标签后使用各自最近一次编译的预览。
+
 ## 中文与外观
 
+- 界面可切换简体中文或 English。行号与自动换行默认开启，软换行仅影响显示，默认不加换行标记。可显示缩进参考线，Tab 默认插入 2 个空格，可调为 1–8 个。
+- Typst 默认使用内置版本。设置中可以切换为检测到的系统版本，也可以手动选择 Typst 可执行文件。
 - 编辑器通过 GPUI 原生输入接口处理预编辑、候选词上屏和取消输入。Linux 使用 Wayland text-input-v3 或 X11 XIM，需要桌面环境和输入法配合。建议安装 Noto Sans CJK SC 和 Noto Serif CJK SC。
 - 在「设置」中分别选择界面和编辑器的字体与字号。在「Markdown 排版」中单独选择预览和 PDF 的正文字体与字号（8–40 pt）。Typst、LaTeX 的排版字体由文稿控制。设置保存在系统配置目录的 `AuroraTex/preferences.json`。
 - 沿用 AuroraPDF 的九种主题色，默认极光青，选择「墨」切换至深色界面。
@@ -30,6 +48,8 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 | --- | --- | --- |
 | 打开 | Ctrl+O | ⌘O |
 | 保存 / 另存为 | Ctrl+S / Ctrl+Shift+S | ⌘S / ⌘⇧S |
+| 下一个 / 上一个标签 | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| 关闭标签 | Ctrl+W | ⌘W |
 | 编译预览 | Ctrl+Enter | ⌘Enter |
 | 设置 | Ctrl+, | ⌘, |
 
@@ -39,13 +59,13 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 
 ```sh
 cargo run --locked
-cargo run --locked -- examples/paper.typ
+cargo run --locked -- examples/paper.typ examples/note.md
 cargo test --locked
 ```
 
 安装 XeLaTeX、ctex、中文字体和 Poppler 后，可用 `cargo test --locked -- --include-ignored` 运行中文 PDF 文本提取和系统排版测试。
 
-当前为单文档版本，尚未实现多标签项目、SyncTeX 双向定位和自动文献处理。输入法自动化测试覆盖 GPUI 组合文本接口，Linux 桌面实机兼容性仍需验证。
+输入法自动化测试覆盖 GPUI 组合文本接口，Linux 桌面实机兼容性仍需验证。
 
 ## 致谢
 

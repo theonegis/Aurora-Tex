@@ -95,6 +95,7 @@ impl Workspace {
             (Max, middle.0, middle.1),
             (Close, "icons/window-close.svg", "关闭"),
         ] {
+            let label = self.tr(label);
             let hover = if area == Close {
                 rgb(0xe81123)
             } else {
@@ -121,7 +122,9 @@ impl Workspace {
                             .on_click(cx.listener(move |app, _, w, cx| match area {
                                 Min => w.minimize_window(),
                                 Max => w.zoom_window(),
-                                Close if app.confirm(cx) => w.remove_window(),
+                                Close if app.documents().all(|d| d.confirm(app, cx)) => {
+                                    w.remove_window()
+                                }
                                 _ => {}
                             }))
                     },
@@ -157,6 +160,23 @@ mod tests {
         for path in [
             "icons/plus.svg",
             "icons/folder-open.svg",
+            "markdown",
+            "latex",
+            "typst",
+            "formula",
+            "editor",
+            "icons/replace.svg",
+            "icons/star-off.svg",
+            "icons/star.svg",
+            "icons/panel-left.svg",
+            "icons/panel-right.svg",
+            "icons/triangle-alert.svg",
+            "icons/circle-x.svg",
+            "icons/loader.svg",
+            "icons/check.svg",
+            "icons/close.svg",
+            "icons/info.svg",
+            "icons/circle-check.svg",
             "save",
             "save-as",
             "clean",

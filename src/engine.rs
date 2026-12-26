@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, Context, Result};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -39,6 +39,8 @@ pub fn aspect(png: &[u8]) -> f32 {
     height as f32 / width.max(1) as f32
 }
 pub struct Output {
+    pub anchors: Vec<crate::anchors::Anchor>,
+    pub warnings: Vec<crate::issues::Issue>,
     pub pdf: Vec<u8>,
     pub pages: Vec<Vec<u8>>,
     pub engine: String,
@@ -65,14 +67,33 @@ pub fn compile(
             .as_deref()
             .map(crate::latex_build::prepare)
             .transpose()?;
-        return latex(&source, root, work.as_deref().unwrap_or(temp.path()));
+        return latex(
+            &source,
+            root,
+            work.as_deref().unwrap_or(temp.path()),
+            path.as_deref(),
+            None,
+        );
     }
+    let mut offsets = vec![];
     let text = if format == Format::Markdown {
-        crate::markdown::convert(&source, markdown.0, markdown.1)
+        crate::markdown::convert(&source, markdown.0, markdown.1, &mut offsets)
     } else {
         source
     };
-    let doc = crate::typeset::typeset(text, root)?;
+    let (doc, mut warnings, source) = crate::typeset::typeset(text, root)?;
+    let anchors = crate::anchors::layout(&doc, &source, &offsets);
+    if format == Format::Markdown {
+        // Missing optional fallback families belong to the generated style, not the user's document.
+        warnings.retain(|i| {
+            !i.detail.contains("unknown font family")
+                || (!markdown.0.is_empty()
+                    && i.detail.to_lowercase().contains(&markdown.0.to_lowercase()))
+        });
+        for issue in &mut warnings {
+            issue.line = None;
+        }
+    }
     let pdf = typst_pdf::pdf(&doc, &Default::default()).map_err(|e| anyhow!("{e:?}"))?;
     let mut pages = Vec::new();
     for page in &doc.pages {
@@ -81,6 +102,8 @@ pub fn compile(
         pages.push(typst_render::render(page, scale as f32).encode_png()?);
     }
     Ok(Output {
+        anchors,
+        warnings,
         pdf,
         pages,
         engine: format!("内置 {}", format.info().0),
@@ -126,7 +149,7 @@ fn paths() -> Vec<PathBuf> {
     }
     dirs
 }
-fn find(name: &str) -> Option<PathBuf> {
+pub fn find(name: &str) -> Option<PathBuf> {
     paths()
         .into_iter()
         .map(|dir| dir.join(format!("{name}{}", env::consts::EXE_SUFFIX)))
@@ -191,15 +214,61 @@ fn select<'a>(source: &str, available: &[&'a str]) -> Result<&'a str> {
         .copied()
         .context("请安装 TeX Live、MacTeX 或 MiKTeX")
 }
-fn latex(source: &str, root: &Path, tmp: &Path) -> Result<Output> {
+// TeX searches the overlay first and falls back to the real project for siblings.
+// Editing a chapter never writes its buffer to the original file.
+pub fn project(main: &Path, buffers: &[(PathBuf, String)]) -> Result<Output> {
+    let root = main.parent().context("主文件路径无效")?;
+    let source = match buffers.iter().find(|(p, _)| p == main) {
+        Some((_, text)) => text.clone(),
+        None => fs::read_to_string(main)
+            .with_context(|| format!("读取主文件失败 {}", main.display()))?,
+    };
+    let work = crate::latex_build::prepare(main)?;
+    let overlay = tempfile::tempdir_in(&work)?;
+    for (path, text) in buffers {
+        if path == main {
+            continue;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .context("子文件需要位于主文件目录或其下级目录中")?;
+        anyhow::ensure!(
+            relative
+                .components()
+                .all(|p| matches!(p, std::path::Component::Normal(_))),
+            "子文件路径无效"
+        );
+        let copy = overlay.path().join(relative);
+        fs::create_dir_all(copy.parent().unwrap())?;
+        fs::write(&copy, text)?;
+    }
+    latex(&source, root, &work, Some(main), Some(overlay.path()))
+}
+fn latex(
+    source: &str,
+    root: &Path,
+    tmp: &Path,
+    main: Option<&Path>,
+    overlay: Option<&Path>,
+) -> Result<Output> {
     let engine = select(source, &installed())?;
     let input = tmp.join("aurora.tex");
     fs::write(&input, source)?;
+    let mut warnings = vec![];
     for _ in 0..2 {
-        let output = Command::new(find(engine).context("引擎已移除")?)
+        let mut command = Command::new(find(engine).context("引擎已移除")?);
+        if let Some(dir) = overlay {
+            let mut search = env::join_paths([dir, root])?;
+            search.push(if cfg!(windows) { ";" } else { ":" });
+            search.push(env::var_os("TEXINPUTS").unwrap_or_default());
+            command.env("TEXINPUTS", search);
+        }
+        let output = command
             .current_dir(root)
+            .env("max_print_line", "10000")
             .env("PATH", env::join_paths(paths())?)
             .args([
+                "-synctex=-1",
                 "-no-shell-escape",
                 "-halt-on-error",
                 "-interaction=nonstopmode",
@@ -208,14 +277,28 @@ fn latex(source: &str, root: &Path, tmp: &Path) -> Result<Output> {
             .arg(format!("-output-directory={}", tmp.display()))
             .arg(&input)
             .output()?;
+        let log = String::from_utf8_lossy(&output.stdout);
+        warnings.clear();
+        for line in log
+            .lines()
+            .filter(|l| {
+                l.contains(" Warning:") || l.starts_with("Overfull") || l.starts_with("Underfull")
+            })
+            .take(30)
+        {
+            let n = line
+                .split("on input line ")
+                .nth(1)
+                .and_then(|s| s.trim_end_matches('.').parse::<usize>().ok())
+                .and_then(|v| v.checked_sub(1));
+            warnings.push(crate::issues::Issue::warning(
+                main.map(Path::to_owned),
+                n,
+                line.into(),
+            ));
+        }
         if !output.status.success() {
-            let log = String::from_utf8_lossy(&output.stdout);
-            let lines = log.lines().collect::<Vec<_>>();
-            bail!(
-                "{engine} 编译失败\n{}\n{}",
-                lines[lines.len().saturating_sub(14)..].join("\n"),
-                String::from_utf8_lossy(&output.stderr)
-            );
+            return Err(crate::issues::latex(&log, root, main, overlay).into());
         }
     }
     let file = tmp.join("aurora.pdf");
@@ -253,6 +336,8 @@ fn latex(source: &str, root: &Path, tmp: &Path) -> Result<Output> {
         }
     }
     Ok(Output {
+        anchors: crate::anchors::synctex(tmp, main, overlay, pages.len()),
+        warnings,
         pdf,
         pages,
         engine: engine.into(),
@@ -270,6 +355,7 @@ mod tests {
         let source = Format::Latex.info().2;
         fs::write(&path, source).unwrap();
         let out = build(Format::Latex, source.into(), Some(path.clone())).unwrap();
+        assert!(!out.anchors.is_empty());
         assert_eq!(out.pages.len(), 1);
         let wide = source.replace(
             r"\begin{document}",
@@ -336,6 +422,8 @@ mod tests {
             None,
         )
         .unwrap();
+        assert!(typ.anchors.iter().any(|a| a.line == 1));
+        assert!(md.anchors.iter().any(|a| a.line == 0));
         assert!((aspect(&typ.pages[0]) - 0.5).abs() < 0.003);
     }
     #[test]
@@ -392,5 +480,55 @@ mod tests {
         .unwrap();
         assert_eq!(output.pages.len(), 2);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod projects {
+    use super::*;
+    #[test]
+    #[ignore = "requires TeX and Poppler"]
+    fn chapter_overlay() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let main = root.join("main.tex");
+        let sub = root.join("chapters/intro.tex");
+        fs::create_dir(root.join("chapters")).unwrap();
+        fs::write(
+            &main,
+            r"\documentclass{article}
+\begin{document}
+\input{chapters/intro}
+\end{document}",
+        )
+        .unwrap();
+        fs::write(&sub, "original").unwrap();
+        let chapter =
+            |main: &Path, sub: &Path, text: &str| project(main, &[(sub.into(), text.into())]);
+        let error = chapter(&main, &sub, "line one\n\\badcommand")
+            .err()
+            .expect("must compile unsaved edits");
+        let item = &error
+            .downcast_ref::<crate::issues::Issues>()
+            .expect("structured error")
+            .0[0];
+        assert_eq!(item.line, Some(1), "{item:?}");
+        assert_eq!(item.path.as_deref(), Some(sub.as_path()));
+        let out = chapter(&main, &sub, "first\\newpage second").unwrap();
+        assert_eq!(out.pages.len(), 2);
+        assert!(
+            out.anchors.iter().any(|a| a.file.as_ref() == Some(&sub)),
+            "{:?}",
+            out.anchors
+        );
+        assert_eq!(fs::read_to_string(sub).unwrap(), "original");
+    }
+    #[test]
+    fn typst_error() {
+        let e = build(Format::Typst, "hello\n#missing()".into(), None)
+            .err()
+            .unwrap();
+        let issues = e.downcast_ref::<crate::issues::Issues>().unwrap();
+        assert_eq!(issues.0[0].line, Some(1));
     }
 }

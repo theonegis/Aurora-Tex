@@ -1,0 +1,378 @@
+use super::*;
+use crate::{
+    header::glyph,
+    view::{column, row, spacer},
+};
+use gpui::prelude::FluentBuilder;
+use gpui_component::input::Position;
+
+pub const WIDTH: f32 = 240.;
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tab {
+    Outline,
+    Files,
+    Issues,
+}
+#[derive(Clone, Copy)]
+pub enum Panel {
+    Sidebar,
+    Editor,
+    Preview,
+}
+
+impl Format {
+    pub fn badge(self) -> Svg {
+        let (path, color) = match self {
+            Self::Markdown => ("markdown", 0x448ad2),
+            Self::Typst => ("typst", 0x219b96),
+            Self::Latex => ("latex", 0x9270d9),
+        };
+        glyph(path, 21., rgb(color))
+    }
+}
+impl Workspace {
+    pub fn jump(&mut self, line: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.panels[1] = true;
+        self.preferences = false;
+        self.editor.update(cx, |s, cx| {
+            s.set_cursor_position(Position::new(line as u32, 0), w, cx)
+        });
+        self.status = format!("已定位到第 {} 行", line + 1);
+    }
+    pub fn begin_name(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let name = self
+            .path
+            .as_deref()
+            .and_then(Path::file_name)
+            .and_then(|s| s.to_str())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{}.{}", self.tr("未命名"), self.format.info().1));
+        let input = cx.new(|cx| InputState::new(w, cx).default_value(name));
+        let sub = cx.subscribe_in(&input, w, |app, _, event: &InputEvent, w, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                app.handle(Command::CommitName, w, cx);
+            }
+        });
+        input.read(cx).focus_handle(cx).focus(w);
+        self.rename = Some((input, sub));
+    }
+    pub fn name_bar(&self, cx: &Context<Self>) -> Div {
+        let r = row()
+            .h(px(38.))
+            .flex_shrink_0()
+            .px_2()
+            .border_b_1()
+            .border_color(self.line());
+        if let Some((input, _)) = &self.rename {
+            return r
+                .child(div().flex_1().min_w_0().child(Input::new(input)))
+                .child(self.icon("icons/check.svg", "确认改名", Command::CommitName, cx))
+                .child(self.icon("icons/close.svg", "取消", Command::CancelName, cx));
+        }
+        let mut docs: Vec<_> = self.documents().collect();
+        docs.sort_by_key(|d| d.id);
+        let accent = self.settings.accent();
+        let tint = Rgba { a: 0.10, ..accent };
+        let mut tabs = row()
+            .gap_1()
+            .flex_1()
+            .min_w_0()
+            .id("documents")
+            .overflow_x_scroll()
+            .track_scroll(&self.tab_scroll);
+        for doc in docs {
+            let id = doc.id;
+            let name = doc.name(self);
+            let tip = format!(
+                "{}  ·  {}",
+                doc.path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| name.clone()),
+                self.tr("双击修改文件名")
+            );
+            tabs = tabs.child(
+                row()
+                    .gap_1()
+                    .px_2()
+                    .h(px(33.))
+                    .flex_shrink_0()
+                    .rounded_md()
+                    .when(id == self.id, |v| {
+                        v.bg(tint)
+                            .text_color(accent)
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(
+                        row()
+                            .id(("document", id))
+                            .gap_1()
+                            .cursor_pointer()
+                            .tooltip(move |w, cx| {
+                                gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                            })
+                            .on_click(cx.listener(move |app, e: &ClickEvent, w, cx| {
+                                app.handle(Command::SelectDoc(id), w, cx);
+                                if e.click_count() == 2 {
+                                    app.handle(Command::Rename, w, cx);
+                                }
+                            }))
+                            .child(doc.format.badge())
+                            .child(div().max_w(px(175.)).truncate().child(name))
+                            .when(doc.dirty(cx), |v| v.child("•")),
+                    )
+                    .child(
+                        row()
+                            .id(("close-doc", id))
+                            .size(px(20.))
+                            .justify_center()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(move |b| b.bg(Rgba { a: 0.22, ..accent }))
+                            .child(glyph("icons/close.svg", 14., self.icon_ink()))
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.handle(Command::CloseDoc(id), w, cx)
+                            })),
+                    ),
+            );
+        }
+        r.child(tabs)
+    }
+    pub fn sidebar(&self, cx: &Context<Self>) -> Div {
+        let accent = self.settings.accent();
+        let tint = Rgba { a: 0.12, ..accent };
+        let mut tabs = row()
+            .h(px(44.))
+            .px_2()
+            .gap_1()
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(self.line());
+        for (i, (kind, label)) in [
+            (Tab::Outline, "目录"),
+            (Tab::Files, "文件"),
+            (Tab::Issues, "问题"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            tabs = tabs.child(
+                row()
+                    .id(("tab", i))
+                    .flex_1()
+                    .justify_center()
+                    .rounded_md()
+                    .py_1()
+                    .text_sm()
+                    .cursor_pointer()
+                    .when(kind == self.tab, |d| {
+                        d.bg(tint).text_color(accent).font_weight(FontWeight::BOLD)
+                    })
+                    .hover(move |d| d.bg(tint))
+                    .child(if kind == Tab::Issues && !self.issues.is_empty() {
+                        format!("{} {}", self.tr("问题"), self.issues.len())
+                    } else {
+                        self.tr(label).into()
+                    })
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.handle(Command::Tab(kind), w, cx)),
+                    ),
+            );
+        }
+        let mut list = div()
+            .id(("sidebar", self.tab as usize))
+            .overflow_y_scroll()
+            .min_h_0()
+            .flex_1()
+            .p_2()
+            .text_sm();
+        let mut pane = column()
+            .w(px(WIDTH))
+            .flex_shrink_0()
+            .h_full()
+            .bg(rgb(if self.settings.dark() {
+                0x20222c
+            } else {
+                0xf7f9fb
+            }))
+            .border_r_1()
+            .border_color(self.line())
+            .child(tabs);
+        match self.tab {
+            Tab::Outline => {
+                if self.headings.is_empty() {
+                    list = list.child(
+                        div()
+                            .p_3()
+                            .child(self.tr("添加章节标题后，目录会自动更新。")),
+                    );
+                }
+                let current = self.editor.read(cx).cursor_position().line as usize;
+                let active = self.headings.iter().rposition(|h| h.line <= current);
+                for (i, h) in self.headings.iter().enumerate() {
+                    let line = h.line;
+                    list = list.child(
+                        row()
+                            .id(("heading", i))
+                            .pl(px(8. + 12. * h.depth.min(7) as f32))
+                            .pr_2()
+                            .py_2()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .when(active == Some(i), |d| d.bg(tint).text_color(accent))
+                            .hover(move |d| d.bg(tint))
+                            .child(div().flex_1().truncate().child(h.title.clone()))
+                            .child(div().text_xs().opacity(0.65).child((line + 1).to_string()))
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.handle(Command::Jump(line), w, cx)
+                            })),
+                    );
+                }
+            }
+            Tab::Files => {
+                pane = pane.child(
+                    row()
+                        .p_2()
+                        .child(self.button("folder", "选择文件夹", Command::Folder, false, cx))
+                        .child(spacer())
+                        .child(self.button("refresh", "刷新", Command::Refresh, false, cx)),
+                );
+                if let Some(root) = &self.project.folder {
+                    pane = pane.child(
+                        div()
+                            .px_3()
+                            .pb_2()
+                            .truncate()
+                            .font_weight(FontWeight::BOLD)
+                            .child(
+                                root.file_name()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .into_owned(),
+                            ),
+                    );
+                    if self.project.files.is_empty() {
+                        list = list.child(self.tr("此目录没有支持的文稿"));
+                    }
+                    for (i, path) in self.project.files.iter().enumerate() {
+                        let format = Format::detect(path).unwrap();
+                        let pinned = self.project.master.as_ref() == Some(path);
+                        let label = path
+                            .strip_prefix(root)
+                            .unwrap_or(path)
+                            .display()
+                            .to_string();
+                        let tip = label.clone();
+                        let master_tip = self.tr(if pinned {
+                            "取消主文件"
+                        } else {
+                            "设为主文件"
+                        });
+                        list = list.child(
+                            row()
+                                .rounded_md()
+                                .gap_1()
+                                .px_1()
+                                .when(self.path.as_ref() == Some(path), |r| r.bg(tint))
+                                .child(
+                                    row()
+                                        .id(("file", i))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .py_2()
+                                        .cursor_pointer()
+                                        .hover(move |d| d.text_color(accent))
+                                        .tooltip(move |w, cx| {
+                                            gpui_component::tooltip::Tooltip::new(tip.clone())
+                                                .build(w, cx)
+                                        })
+                                        .child(format.badge())
+                                        .child(div().flex_1().truncate().child(label))
+                                        .on_click(cx.listener(move |app, _, w, cx| {
+                                            app.handle(Command::File(i), w, cx)
+                                        })),
+                                )
+                                .when(format == Format::Latex, |r| {
+                                    r.child(
+                                        div()
+                                            .id(("master", i))
+                                            .cursor_pointer()
+                                            .p_1()
+                                            .rounded_md()
+                                            .hover(move |d| d.bg(tint))
+                                            .tooltip(move |w, cx| {
+                                                gpui_component::tooltip::Tooltip::new(master_tip)
+                                                    .build(w, cx)
+                                            })
+                                            .child(glyph(
+                                                if pinned {
+                                                    "icons/star.svg"
+                                                } else {
+                                                    "icons/star-off.svg"
+                                                },
+                                                16.,
+                                                if pinned { accent } else { self.icon_ink() },
+                                            ))
+                                            .on_click(cx.listener(move |app, _, w, cx| {
+                                                app.handle(Command::Master(i), w, cx)
+                                            })),
+                                    )
+                                }),
+                        );
+                    }
+                } else {
+                    list = list.child(self.tr("选择项目目录后，点击星标指定 LaTeX 主文件。"));
+                }
+            }
+            Tab::Issues => {
+                if self.issues.is_empty() {
+                    list = list.child(div().p_3().child(self.tr("暂无编译问题")));
+                }
+                for (i, item) in self.issues.iter().enumerate() {
+                    let file = item
+                        .path
+                        .as_deref()
+                        .and_then(Path::file_name)
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(self.tr("当前文稿"));
+                    let location = item.line.map_or(file.to_owned(), |n| {
+                        format!("{file} · {} {}", self.tr("行"), n + 1)
+                    });
+                    list = list.child(
+                        column()
+                            .id(("issue", i))
+                            .p_3()
+                            .mb_2()
+                            .rounded_lg()
+                            .gap_2()
+                            .border_1()
+                            .border_color(self.line())
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(tint))
+                            .child(
+                                row()
+                                    .child(glyph("icons/triangle-alert.svg", 16., rgb(0xd97842)))
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(self.tr(&item.summary).to_owned()),
+                                    ),
+                            )
+                            .child(div().text_xs().text_color(accent).child(location))
+                            .child(self.tr(&item.hint).to_owned())
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .opacity(0.8)
+                                    .child(self.tr(&item.detail).to_owned()),
+                            )
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.handle(Command::Issue(i), w, cx)
+                            })),
+                    );
+                }
+            }
+        }
+        pane.child(list)
+    }
+}
