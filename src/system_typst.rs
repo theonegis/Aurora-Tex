@@ -110,6 +110,7 @@ pub fn compile(exe: &Path, source: &str, path: Option<&Path>) -> Result<Output> 
         .map(fs::read)
         .collect::<std::io::Result<Vec<_>>>()?;
     Ok(Output {
+        layout: None,
         anchors: vec![],
         warnings,
         pdf: fs::read(pdf)?,
@@ -140,5 +141,5 @@ fn version_labels() {
     );
     assert!(parse_version("typst something").is_none());
     assert!(parse_version("other 0.1.0").is_none());
-    assert!(!bundled_version().is_empty());
+    assert_eq!(bundled_version(), "0.15.1");
 }

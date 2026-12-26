@@ -116,7 +116,10 @@ pub fn save_unchanged(path: &Path, baseline: &str, text: &str) -> Result<()> {
 
 impl Workspace {
     pub fn confirm_exit(&self, cx: &App) -> bool {
-        if !self.documents().all(|d| d.confirm(self, cx)) {
+        self.confirm_exit_with(|d| d.confirm(self, cx))
+    }
+    fn confirm_exit_with(&self, confirm: impl FnMut(&Document) -> bool) -> bool {
+        if !self.documents().all(confirm) {
             return false;
         }
         if let Some(store) = &self.recovery {
@@ -270,6 +273,17 @@ mod tests {
                     app.tick_storage(cx);
                 }
                 assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+                // Cancel on the background tab after agreeing to discard the active one.
+                // Both drafts must still be recoverable.
+                let mut prompts = 0;
+                assert!(!app.confirm_exit_with(|doc| {
+                    if !doc.dirty(cx) {
+                        return true;
+                    }
+                    prompts += 1;
+                    doc.id == app.active.id
+                }));
+                assert_eq!(prompts, 2);
                 let observer = Store::open(&base).unwrap();
                 observer.pending(|_| panic!("active session")).unwrap();
                 drop(app.recovery.take());

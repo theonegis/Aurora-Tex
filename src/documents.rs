@@ -226,9 +226,12 @@ impl Workspace {
     }
     pub fn install_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.settings, self.draft.clone());
-        self.preferences = false;
         self.font_list = None;
         self.settings.apply(cx);
+        #[cfg(all(target_os = "macos", not(test)))]
+        if self.settings.english != old.english {
+            crate::macos::menus(self.settings.english, cx);
+        }
         for doc in std::iter::once(&mut self.active).chain(&mut self.others) {
             doc.linked.last_reset();
             let s = &self.settings;
@@ -241,7 +244,8 @@ impl Workspace {
                 input.set_tab_width(s.spaces);
             });
         }
-        self.focus_work_area(w, cx);
+        self.settings_focus.focus(w);
+        self.settings_notice = Some("设置已应用".into());
         if old.typst_cli != self.settings.typst_cli {
             self.refresh_format(Format::Typst, true, cx);
         }
@@ -289,6 +293,9 @@ mod tests {
                 app.handle(Command::Preferences, w, cx);
                 app.handle(Command::Spaces(2), w, cx);
                 app.install_draft(w, cx);
+                assert!(app.preferences);
+                assert!(app.settings_focus.is_focused(w));
+                app.handle(Command::Preferences, w, cx);
             })
         });
         cx.simulate_keystrokes("tab");
@@ -367,6 +374,9 @@ mod tests {
                 }
                 assert_eq!(app.settings.spaces, 2);
                 app.install_draft(w, cx);
+                assert!(app.preferences);
+                assert!(app.settings_focus.is_focused(w));
+                app.handle(Command::Preferences, w, cx);
                 assert_eq!(app.settings.spaces, 4);
                 assert_eq!(app.editor.read(cx).value().as_str(), "# 你好\n\n## 世界");
                 app.handle(Command::Rename, w, cx);

@@ -368,7 +368,11 @@ impl Workspace {
             Family::Markdown => (&s.markdown, s.markdown_size, "pt"),
         };
         let md = matches!(f, Family::Markdown | Family::Latin);
-        let default_label = if md { "跟随模板" } else { "默认字体" };
+        let default_label = match f {
+            Family::Editor => "系统等宽字体",
+            Family::Ui => "默认字体",
+            Family::Markdown | Family::Latin => "跟随模板",
+        };
         let id = f as usize;
         let open = self.font_list == Some(f);
         let dropdown = row()
@@ -424,8 +428,12 @@ impl Workspace {
         if open {
             let mut list = div()
                 .id(("fonts", id))
+                .debug_selector(|| "font-list".into())
                 .h(px(186.))
+                .flex_shrink_0()
                 .overflow_y_scroll()
+                // GPUI scrolls the list first, then bubbles the same wheel event to settings.
+                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
                 .bg(rgb(if s.dark() { 0x303947 } else { 0xffffff }))
                 .border_1()
                 .border_color(self.line())
@@ -437,6 +445,7 @@ impl Workspace {
                     list.child(
                         row()
                             .id(("font", i))
+                            .when(i == 1, |v| v.debug_selector(|| "first-font".into()))
                             .cursor_pointer()
                             .px_3()
                             .py_1()
@@ -1032,6 +1041,47 @@ mod tests {
             assert!(!view.read(cx).preferences);
             assert!(!view.read(cx).settings.dark());
         });
+    }
+    #[gpui::test]
+    fn font_wheel_stays_inside_list(cx: &mut TestAppContext) {
+        use crate::Family;
+        use gpui::{point, ScrollDelta, ScrollWheelEvent};
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.simulate_resize(size(px(940.), px(580.)));
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.fonts = (0..100).map(|i| format!("Font {i}")).collect();
+                app.fonts[0].clear();
+                app.handle(Command::Preferences, w, cx);
+                app.handle(Command::Category(Category::Editor), w, cx);
+                app.handle(Command::FontList(Family::Editor), w, cx);
+            })
+        });
+        cx.run_until_parked();
+        let list = cx.debug_bounds("font-list").unwrap();
+        let first = cx.debug_bounds("first-font").unwrap();
+        let wheel = |position, y| ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(y))),
+            ..Default::default()
+        };
+        cx.simulate_event(wheel(list.center(), -20.));
+        assert_eq!(cx.debug_bounds("font-list"), Some(list));
+        assert!(cx.debug_bounds("first-font").unwrap().top() < first.top());
+        for delta in [-9000., -80., 9000., 80.] {
+            cx.simulate_event(wheel(list.center(), delta));
+            assert_eq!(cx.debug_bounds("font-list"), Some(list));
+        }
+        assert_eq!(cx.debug_bounds("first-font"), Some(first));
+        cx.simulate_event(wheel(point(list.center().x, list.top() - px(20.)), -30.));
+        assert!(cx.debug_bounds("font-list").unwrap().top() < list.top());
     }
 }
 

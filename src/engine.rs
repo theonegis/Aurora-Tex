@@ -43,6 +43,7 @@ pub struct Output {
     pub warnings: Vec<crate::issues::Issue>,
     pub pdf: Vec<u8>,
     pub pages: Vec<Vec<u8>>,
+    pub layout: Option<typst_layout::PagedDocument>,
     pub engine: String,
 }
 
@@ -84,12 +85,13 @@ pub fn compile(
     let anchors = crate::anchors::layout(&doc, &source);
     let pdf = typst_pdf::pdf(&doc, &Default::default()).map_err(|e| anyhow!("{e:?}"))?;
     let mut pages = Vec::new();
-    for page in &doc.pages {
+    for page in doc.pages() {
         let size = page.frame.size();
         let scale = (1560.0 / size.x.to_pt().max(size.y.to_pt()).max(1.0)).min(2.5);
-        pages.push(typst_render::render(page, scale as f32).encode_png()?);
+        pages.push(crate::preview::render_typst(page, scale)?);
     }
     Ok(Output {
+        layout: Some(doc),
         anchors,
         warnings,
         pdf,
@@ -406,6 +408,7 @@ fn latex(
         }
     }
     Ok(Output {
+        layout: None,
         anchors: crate::anchors::synctex(tmp, main, overlay, pages.len()),
         warnings,
         pdf,

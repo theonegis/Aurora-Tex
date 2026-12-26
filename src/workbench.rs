@@ -374,7 +374,15 @@ mod tests {
         assert!(cx.debug_bounds("paper-scroll").unwrap().right() < source.left());
         cx.simulate_keystrokes("f8");
         cx.update(|_, cx| assert_eq!(view.read(cx).panels, [false, true, false]));
-        assert_eq!(cx.debug_bounds("source-pane").unwrap().size.width, px(940.));
+        for width in [1728., 940.] {
+            cx.simulate_resize(size(px(width), px(720.)));
+            cx.run_until_parked();
+            let source = cx.debug_bounds("source-pane").unwrap();
+            let body = cx.debug_bounds("editor-body").unwrap();
+            assert_eq!(source.size.width, px(width));
+            assert_eq!(body.left(), source.left());
+            assert!(source.right() - body.right() <= px(8.));
+        }
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
                 app.handle(Command::FocusMode, w, cx);

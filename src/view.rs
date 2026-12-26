@@ -291,19 +291,30 @@ impl Workspace {
                     keys = keys.child(
                         row()
                             .id(("formula-item", i))
+                            .group("formula-item")
                             .flex_1()
                             .justify_center()
                             .h(px(34.))
                             .bg(self.well())
                             .rounded(px(6.))
                             .cursor_pointer()
-                            .text_size(px(16.))
-                            .hover(move |v| v.bg(tint).text_color(ink))
+                            .hover(move |v| v.bg(tint))
                             .active(move |v| v.bg(Rgba { a: 0.24, ..tint }))
                             .tooltip(move |w, cx| {
                                 gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
                             })
-                            .child(label)
+                            .child(
+                                svg()
+                                    .path(format!("math/{i}"))
+                                    .flex_shrink_0()
+                                    .when_else(
+                                        i < 10,
+                                        |v| v.w(px(112.)).h(px(32.)),
+                                        |v| v.size(px(24.)),
+                                    )
+                                    .text_color(self.icon_ink())
+                                    .group_hover("formula-item", move |v| v.text_color(ink)),
+                            )
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.handle(Command::Insert(i), w, cx)
                             })),
@@ -354,20 +365,13 @@ impl Render for Workspace {
             .bg(rgb(card))
             .child(self.name_bar(cx))
             .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .flex_1()
-                    .min_h_0()
-                    .py_2()
-                    .pr_1()
-                    .child(
-                        div()
-                            .w_full()
-                            .h_full()
-                            .when(self.nav.restore.is_some(), |v| v.max_w(px(880.)))
-                            .child(editor),
-                    ),
+                div().flex().flex_1().min_h_0().py_2().pr_1().child(
+                    div()
+                        .w_full()
+                        .h_full()
+                        .debug_selector(|| "editor-body".into())
+                        .child(editor),
+                ),
             );
         let controls = self.preview_controls(w, cx);
         let mut paper = div()
@@ -410,7 +414,8 @@ impl Render for Workspace {
                         .shadow_md()
                         .bg(rgb(0xffffff))
                         .child(
-                            img(image.clone())
+                            img(self.detail.image(self.preview.as_ref(), index, image))
+                                .object_fit(ObjectFit::Fill)
                                 .when(index == 0, |v| v.debug_selector(|| "page-image".into()))
                                 .w(px(width))
                                 .h(px(height)),
@@ -582,7 +587,7 @@ impl Render for Workspace {
                             .border_t_1()
                             .border_color(rgb(line))
                             .bg(rgb(card))
-                            .child(self.tr("Esc 取消更改"))
+                            .child(self.tr("Esc 放弃未应用的更改"))
                             .child(
                                 div()
                                     .flex_1()

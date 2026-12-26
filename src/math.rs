@@ -16,7 +16,7 @@ pub const ITEMS: &[(&str, &str, &str)] = &[
     (
         "∂f/∂x",
         r"\frac{\partial f}{\partial x}",
-        "frac(diff f,diff x)",
+        "frac(partial f,partial x)",
     ),
     ("πr²", r"\pi r^2", "pi r^2"),
     ("a² + b² = c²", "a^2+b^2=c^2", "a^2+b^2=c^2"),
@@ -83,6 +83,19 @@ pub fn snippet(index: usize, format: Format, before: &str) -> String {
 
 #[test]
 fn formulas() {
+    use gpui::AssetSource;
+    for (i, (_, latex, _)) in ITEMS.iter().enumerate() {
+        let preview = crate::icons::Assets
+            .load(&format!("math/{i}"))
+            .unwrap()
+            .unwrap();
+        assert!(
+            std::str::from_utf8(&preview)
+                .unwrap()
+                .contains(&format!("<title>{latex}</title>")),
+            "Run scripts/render-math.py to refresh formula {i}"
+        );
+    }
     let src = (0..ITEMS.len())
         .map(|i| snippet(i, Format::Typst, ""))
         .collect::<Vec<_>>()

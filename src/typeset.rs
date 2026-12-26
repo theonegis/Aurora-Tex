@@ -1,120 +1,127 @@
-//! Reuse the font book and lazy font slots across previews. Each compile gets
-//! a new input snapshot and a fresh resolver for files relative to that input.
-use std::{
-    borrow::Cow,
-    path::Path,
-    sync::{Arc, LazyLock, Mutex, RwLock},
-};
+//! Share Typst's lazily loaded fonts across edits. Each compile gets fresh file contents.
+use std::{path::Path, sync::LazyLock};
 use typst::{
-    diag::FileResult,
-    foundations::Bytes,
-    layout::PagedDocument,
-    syntax::{FileId, Source, VirtualPath},
+    diag::{FileError, FileResult, SourceDiagnostic},
+    foundations::{Bytes, Datetime, Duration},
+    syntax::{DiagSpan, DiagSpanKind, FileId, RootedPath, Source, VirtualPath, VirtualRoot},
+    text::{Font, FontBook},
+    utils::LazyHash,
+    Library, LibraryExt, World,
 };
-use typst_as_lib::{
-    file_resolver::{FileResolver, FileSystemResolver},
-    typst_kit_options::TypstKitFontOptions,
-    TypstEngine,
+use typst_kit::{
+    datetime::Time,
+    files::{FileLoader, FileStore, FsRoot},
+    fonts::{self, FontStore},
 };
+use typst_layout::PagedDocument;
+
+static LIBRARY: LazyLock<LazyHash<Library>> = LazyLock::new(|| LazyHash::new(Library::default()));
+static FONTS: LazyLock<FontStore> = LazyLock::new(|| {
+    let mut store = FontStore::new();
+    store.extend(fonts::embedded());
+    store.extend(fonts::system());
+    store
+});
+
+struct Project(FsRoot);
+impl FileLoader for Project {
+    fn load(&self, id: FileId) -> FileResult<Bytes> {
+        if id.root() != &VirtualRoot::Project {
+            return Err(FileError::AccessDenied);
+        }
+        self.0.load(id.vpath())
+    }
+}
 
 struct Snapshot {
     main: Source,
-    files: FileSystemResolver,
+    files: FileStore<Project>,
+    time: Time,
 }
-#[derive(Clone, Default)]
-struct Inputs(Arc<RwLock<Option<Snapshot>>>);
-impl FileResolver for Inputs {
-    fn resolve_source(&self, id: FileId) -> FileResult<Cow<'_, Source>> {
-        let guard = self.0.read().unwrap();
-        let input = guard.as_ref().expect("active typesetting job");
-        if id == input.main.id() {
-            return Ok(Cow::Owned(input.main.clone()));
-        }
-        Ok(Cow::Owned(input.files.resolve_source(id)?.into_owned()))
+impl World for Snapshot {
+    fn library(&self) -> &LazyHash<Library> {
+        &LIBRARY
     }
-    fn resolve_binary(&self, id: FileId) -> FileResult<Cow<'_, Bytes>> {
-        let guard = self.0.read().unwrap();
-        let input = guard.as_ref().expect("active typesetting job");
-        Ok(Cow::Owned(input.files.resolve_binary(id)?.into_owned()))
+    fn book(&self) -> &LazyHash<FontBook> {
+        FONTS.book()
+    }
+    fn font(&self, index: usize) -> Option<Font> {
+        FONTS.font(index)
+    }
+    fn today(&self, offset: Option<Duration>) -> Option<Datetime> {
+        self.time.today(offset)
+    }
+    fn main(&self) -> FileId {
+        self.main.id()
+    }
+    fn source(&self, id: FileId) -> FileResult<Source> {
+        if id == self.main() {
+            Ok(self.main.clone())
+        } else {
+            self.files.source(id)
+        }
+    }
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        if id == self.main() {
+            Ok(Bytes::from_string(self.main.text().to_owned()))
+        } else {
+            self.files.file(id)
+        }
     }
 }
 
-static COMPILER: LazyLock<Mutex<(TypstEngine, Inputs)>> = LazyLock::new(|| {
-    let inputs = Inputs::default();
-    let engine = TypstEngine::builder()
-        .add_file_resolver(inputs.clone())
-        .search_fonts_with(
-            TypstKitFontOptions::default()
-                .include_system_fonts(true)
-                .include_embedded_fonts(true),
-        )
-        .build();
-    Mutex::new((engine, inputs))
-});
+pub fn source_range(source: &Source, span: impl Into<DiagSpan>) -> Option<std::ops::Range<usize>> {
+    let span = span.into();
+    if span.id() != Some(source.id()) {
+        return None;
+    }
+    match span.get() {
+        DiagSpanKind::Detached => None,
+        DiagSpanKind::Number { num, sub_range, .. } => source.range(num, sub_range),
+        DiagSpanKind::Range { range, .. } => Some(range),
+    }
+}
 
 pub fn typeset(
     text: String,
     root: &Path,
 ) -> anyhow::Result<(PagedDocument, Vec<crate::issues::Issue>, Source)> {
-    let id = FileId::new(None, VirtualPath::new("/__aurora_editor__.typ"));
-    let guard = COMPILER
-        .lock()
-        .map_err(|_| anyhow::anyhow!("排版引擎异常"))?;
-    let (engine, inputs) = &*guard;
-    let main = Source::new(id, text);
-    *inputs.0.write().unwrap() = Some(Snapshot {
-        main: main.clone(),
-        files: FileSystemResolver::new(root.into()),
-    });
-    let compiled = engine.compile(id);
-    let warnings = compiled
-        .warnings
-        .iter()
-        .map(|item| {
-            let file = item.span.id();
-            let path = file
-                .filter(|f| *f != id)
-                .and_then(|f| f.vpath().resolve(root));
-            let line = file.and_then(|f| {
-                let src = inputs.resolve_source(f).ok()?;
-                let pos = src.range(item.span)?.start;
-                Some(src.text()[..pos].matches('\n').count())
-            });
+    let id = RootedPath::new(
+        VirtualRoot::Project,
+        VirtualPath::new("/__aurora_editor__.typ")?,
+    )
+    .intern();
+    let world = Snapshot {
+        main: Source::new(id, text),
+        files: FileStore::new(Project(FsRoot::new(root.into()))),
+        time: Time::system(),
+    };
+    let compiled = typst::compile::<PagedDocument>(&world);
+    typst::comemo::evict(10);
+    let issue = |item: &SourceDiagnostic| {
+        let file = item.span.id();
+        let path = file
+            .filter(|f| *f != id && f.root() == &VirtualRoot::Project)
+            .and_then(|f| f.vpath().realize(root).ok());
+        let line = file.and_then(|f| {
+            let src = world.source(f).ok()?;
+            src.lines()
+                .byte_to_line(source_range(&src, item.span)?.start)
+        });
+        let mut issue = if item.severity == typst::diag::Severity::Warning {
             crate::issues::Issue::warning(path, line, item.message.to_string())
-        })
-        .collect();
-    let result = compiled.output;
-    let result = result.map_err(|err| {
-        if let typst_as_lib::TypstAsLibError::TypstSource(errors) = &err {
-            let mut issues = vec![];
-            for error in errors.iter().take(20) {
-                let file = error.span.id();
-                let path = file
-                    .filter(|f| *f != id)
-                    .and_then(|f| f.vpath().resolve(root));
-                let line = file.and_then(|f| {
-                    let source = inputs.resolve_source(f).ok()?;
-                    let range = source.range(error.span)?;
-                    Some(
-                        source.text()[..range.start]
-                            .bytes()
-                            .filter(|b| *b == b'\n')
-                            .count(),
-                    )
-                });
-                let mut item = crate::issues::Issue::new(path, line, error.message.to_string());
-                if let Some(hint) = error.hints.first() {
-                    item.detail.push(' ');
-                    item.detail.push_str(hint);
-                }
-                issues.push(item);
-            }
-            if !issues.is_empty() {
-                return anyhow::Error::new(crate::issues::Issues(issues));
-            }
+        } else {
+            crate::issues::Issue::new(path, line, item.message.to_string())
+        };
+        if let Some(hint) = item.hints.first() {
+            issue.detail.push(' ');
+            issue.detail.push_str(&hint.v);
         }
-        anyhow::anyhow!("{err}")
-    });
-    *inputs.0.write().unwrap() = None;
-    result.map(|doc| (doc, warnings, main))
+        issue
+    };
+    let warnings = compiled.warnings.iter().map(issue).collect();
+    let doc = compiled
+        .output
+        .map_err(|errors| crate::issues::Issues(errors.iter().take(20).map(issue).collect()))?;
+    Ok((doc, warnings, world.main))
 }

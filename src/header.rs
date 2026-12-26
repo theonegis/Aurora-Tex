@@ -341,8 +341,15 @@ mod tests {
         {
             let bytes = Assets.load(path).unwrap().unwrap();
             let tree = usvg::Tree::from_data(&bytes, &usvg::Options::default()).unwrap();
-            let mut pixmap = tiny_skia::Pixmap::new(20, 20).unwrap();
-            let scale = 20. / tree.size().width();
+            let width = if path.starts_with("math/") {
+                tree.size().width() as u32
+            } else {
+                20
+            };
+            let scale = width as f32 / tree.size().width();
+            let mut pixmap =
+                tiny_skia::Pixmap::new(width, (tree.size().height() * scale).ceil() as u32)
+                    .unwrap();
             resvg::render(
                 &tree,
                 tiny_skia::Transform::from_scale(scale, scale),

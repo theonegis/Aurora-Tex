@@ -6,9 +6,10 @@ use std::{
     process::Command,
 };
 use typst::{
-    layout::{Frame, FrameItem, PagedDocument},
+    layout::{Frame, FrameItem},
     syntax::Source,
 };
+use typst_layout::PagedDocument;
 
 #[derive(Debug, Clone)]
 pub struct Anchor {
@@ -50,13 +51,10 @@ pub fn layout(doc: &PagedDocument, source: &Source) -> Vec<Anchor> {
     let mut result = vec![];
     // Byte-to-column conversion can be expensive for long paragraphs.
     let mut previous = None;
-    for (page, p) in doc.pages.iter().enumerate() {
+    for (page, p) in doc.pages().iter().enumerate() {
         let size = p.frame.size();
         walk(&p.frame, 0., 0., &mut |span, delta, x, y| {
-            if span.id() != Some(source.id()) {
-                return;
-            }
-            let Some(range) = source.range(span) else {
+            let Some(range) = crate::typeset::source_range(source, span) else {
                 return;
             };
             let (line, column) = {

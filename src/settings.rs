@@ -3,6 +3,35 @@ use gpui_component::{Theme, ThemeMode};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
+// Keep the empty setting portable. Resolve it on this machine for both the editor and sample.
+fn system_monospace() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        objc2_app_kit::NSFont::userFixedPitchFontOfSize(0.)?
+            .familyName()
+            .map(|family| family.to_string())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        static FAMILY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        FAMILY
+            .get_or_init(|| {
+                let output = std::process::Command::new("fc-match")
+                    .args(["-f", "%{family[0]}", "monospace"])
+                    .output()
+                    .ok()?;
+                let family = String::from_utf8(output.stdout).ok()?;
+                (output.status.success() && !family.trim().is_empty()).then_some(family)
+            })
+            .clone()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        // The Windows theme already uses Consolas.
+        None
+    }
+}
+
 pub const THEMES: [(&str, u32); 9] = [
     ("暖红", 0xdb5d6b),
     ("橙", 0xdf843d),
@@ -149,6 +178,9 @@ impl Settings {
             cx,
         );
         let t = Theme::global_mut(cx);
+        if let Some(family) = system_monospace() {
+            t.mono_font_family = family.into();
+        }
         if self.dark() {
             t.colors.background = rgb(0x303947).into();
             let style = &mut std::sync::Arc::make_mut(&mut t.highlight_theme).style;

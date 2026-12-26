@@ -193,10 +193,9 @@ impl Workspace {
             let writing = self.tool_group(
                 30.,
                 [
-                    tool("phosphor-regular/sigma", "公式与符号", Math),
                     tool("phosphor-regular/magnifying-glass", "查找与替换", Find),
                     tool(
-                        "phosphor-regular/hash",
+                        "phosphor-regular/equals",
                         if mac {
                             "转到行  ⌘L"
                         } else {
@@ -204,6 +203,7 @@ impl Workspace {
                         },
                         Prompt(false),
                     ),
+                    tool("phosphor-regular/sigma", "公式与符号", Math),
                 ],
             );
             let layout = self
@@ -471,6 +471,12 @@ mod tests {
         for width in [940., 1260.] {
             cx.simulate_resize(size(px(width), px(650.)));
             cx.run_until_parked();
+            let find = cx
+                .debug_bounds("icon-phosphor-regular/magnifying-glass")
+                .unwrap();
+            let jump = cx.debug_bounds("icon-phosphor-regular/equals").unwrap();
+            let math = cx.debug_bounds("icon-phosphor-regular/sigma").unwrap();
+            assert!(find.right() <= jump.left() && jump.right() <= math.left());
             let layout = cx.debug_bounds("layout-group").unwrap();
             let edit = cx.debug_bounds("editing-group").unwrap();
             let export = cx

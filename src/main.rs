@@ -10,8 +10,11 @@ mod header;
 mod icons;
 mod issues;
 mod language;
+#[cfg(target_os = "macos")]
+mod macos;
 mod math;
 mod preferences;
+mod preview;
 mod project;
 mod sidebar;
 mod system_typst;
@@ -173,6 +176,7 @@ struct Workspace {
     settings_focus: FocusHandle,
     settings_notice: Option<String>,
     workspace_focus: FocusHandle,
+    detail: preview::Detail,
     preferences: bool,
     new_menu: bool,
     distributions: Vec<(PathBuf, PathBuf, Vec<&'static str>)>,
@@ -238,6 +242,7 @@ impl Workspace {
         .detach();
         settings.apply(cx);
         let mut fonts = cx.text_system().all_font_names();
+        fonts.retain(|name| !name.is_empty() && !name.starts_with('.'));
         fonts.sort();
         fonts.dedup();
         fonts.insert(0, String::new());
@@ -289,6 +294,7 @@ impl Workspace {
             settings_focus: cx.focus_handle(),
             settings_notice: None,
             workspace_focus: cx.focus_handle(),
+            detail: Default::default(),
             preferences: false,
             new_menu: false,
             distributions,
@@ -573,7 +579,7 @@ impl Workspace {
         if let Some(previous) = before {
             self.remember(previous, cx);
         }
-        if was_open && !self.preferences && !matches!(cmd, Command::ApplySettings) {
+        if was_open && !self.preferences {
             self.settings.apply(cx);
         }
         cx.notify();
@@ -1071,20 +1077,25 @@ fn bind_workspace_keys(cx: &mut App) {
     } else {
         "ctrl"
     };
+    // On macOS the native menu owns these equivalents, including user remappings.
+    // GPUI's headless test platform has no AppKit menu.
+    #[cfg(any(not(target_os = "macos"), test))]
     cx.bind_keys([
         KeyBinding::new(&format!("{modifier}-n"), NewDocument, None),
+        KeyBinding::new(&format!("{modifier}-w"), CloseDocument, None),
+        KeyBinding::new(&format!("{modifier}-s"), Save, None),
+        KeyBinding::new(&format!("{modifier}-shift-s"), SaveAs, None),
+        KeyBinding::new(&format!("{modifier}-o"), Open, None),
+        KeyBinding::new(&format!("{modifier}-,"), Preferences, None),
+    ]);
+    cx.bind_keys([
         KeyBinding::new(&format!("{modifier}-shift-f"), ProjectFind, None),
         KeyBinding::new(&format!("{modifier}-shift-j"), RevealPdf, None),
         KeyBinding::new("f8", FocusWriting, None),
         KeyBinding::new(&format!("{modifier}-l"), GoToLine, None),
         KeyBinding::new("ctrl-tab", NextDocument, None),
         KeyBinding::new("ctrl-shift-tab", PreviousDocument, None),
-        KeyBinding::new(&format!("{modifier}-w"), CloseDocument, None),
-        KeyBinding::new(&format!("{modifier}-s"), Save, None),
-        KeyBinding::new(&format!("{modifier}-shift-s"), SaveAs, None),
-        KeyBinding::new(&format!("{modifier}-o"), Open, None),
         KeyBinding::new(&format!("{modifier}-enter"), Build, None),
-        KeyBinding::new(&format!("{modifier}-,"), Preferences, None),
     ]);
 }
 
@@ -1118,6 +1129,11 @@ fn main() {
                     }
                 });
                 let weak = view.downgrade();
+                #[cfg(target_os = "macos")]
+                {
+                    macos::register_actions(w.window_handle(), weak.clone(), cx);
+                    macos::menus(view.read(cx).settings.english, cx);
+                }
                 w.on_window_should_close(cx, move |_, cx| {
                     weak.upgrade().is_none_or(|v| {
                         let app = v.read(cx);

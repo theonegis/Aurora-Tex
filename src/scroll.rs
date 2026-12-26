@@ -254,23 +254,33 @@ impl Workspace {
         Ok(())
     }
     pub fn page_width(&self, w: &Window) -> f32 {
-        (self.preview_width(w) - 32.).max(80.) * self.zoom as f32 / 100.
+        let logical = (self.preview_width(w) - 32.).max(80.) * self.zoom as f32 / 100.;
+        (logical * w.scale_factor()).round() / w.scale_factor()
     }
     pub fn scroll_probe(&self, width: f32, cx: &Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
         let id = self.id;
         canvas(
             |_, _, _| (),
-            move |_, _, _, cx| {
+            move |_, _, w, cx| {
+                let pixels = (width * w.scale_factor()).round() as u32;
                 cx.defer(move |cx| {
                     let _ = weak.update(cx, |app, cx| {
-                        if app.id == id
-                            && !app.preferences
-                            && app.panels[2]
-                            && (app.format == Format::Markdown || !app.images.is_empty())
-                        {
+                        if app.id != id || app.preferences || !app.panels[2] {
+                            return;
+                        }
+                        if app.format == Format::Markdown || !app.images.is_empty() {
                             app.sync_scroll(width, cx);
                         }
+                        let doc = &app.active;
+                        let top = -f32::from(doc.paper_scroll.offset().y);
+                        let bottom = top + f32::from(doc.paper_scroll.bounds().size.height);
+                        let starts = &doc.linked.tops;
+                        let first = starts.partition_point(|&y| y <= top).saturating_sub(1);
+                        let end = starts
+                            .partition_point(|&y| y < bottom)
+                            .min(doc.images.len());
+                        app.detail.refresh(doc, pixels, first..end, cx);
                     });
                 });
             },
