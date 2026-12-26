@@ -78,13 +78,14 @@ impl Workspace {
                     }
             }
             Command::Zoom(d) => {
-                self.images.is_empty()
+                (self.format != Format::Markdown && self.images.is_empty())
                     || if d < 0 {
                         self.zoom <= 50
                     } else {
                         self.zoom >= 220
                     }
             }
+            Command::Export if self.format == Format::Markdown => self.exporting,
             Command::Export => self.preview.is_none(),
             Command::Clean => {
                 self.path.is_none()
@@ -96,13 +97,14 @@ impl Workspace {
             Command::Toggle(Panel::Editor) => self.panels[1] && !self.panels[2],
             Command::Toggle(Panel::Preview) => self.panels[2] && !self.panels[1],
             Command::Reveal => {
-                self.preview.is_none() || !self.linked.can_reveal(self.path.as_deref())
+                !self.has_locations() || !self.linked.can_reveal(self.path.as_deref())
             }
             Command::Build => self.busy && self.queued,
             _ => false,
         };
         let tip = self.tr(match cmd {
             Command::Toggle(_) if disabled => "请保留编辑器或预览",
+            Command::Export if self.exporting => "正在导出 PDF…",
             Command::Export if disabled => "请先编译预览",
             Command::Reveal if disabled => "当前预览没有可用的源码位置",
             Command::SwapPanes if disabled => "同时打开编辑器和预览后可交换位置",
@@ -120,6 +122,7 @@ impl Workspace {
             Command::Toggle(p) => self.panels[p as usize],
             Command::NewMenu => self.new_menu,
             Command::QuickSync => self.settings.linked_scroll,
+            Command::Mode(_) => self.settings.latex_auto,
             Command::SwapPanes => self.nav.reversed,
             Command::Prompt(page) => self.nav.prompt.as_ref().is_some_and(|p| p.0 == page),
             Command::FocusMode => self.nav.restore.is_some(),
@@ -139,8 +142,13 @@ impl Workspace {
             self.icon_ink()
         };
         row()
-            .id(path)
+            .id(if matches!(cmd, Command::Mode(_)) {
+                "compile-mode"
+            } else {
+                path
+            })
             .debug_selector(move || match cmd {
+                Command::Mode(_) => "compile-mode".into(),
                 Command::Toggle(Panel::Sidebar) => "toggle-sidebar".into(),
                 Command::Toggle(Panel::Editor) => "toggle-editor".into(),
                 Command::Toggle(Panel::Preview) => "toggle-preview".into(),
@@ -195,28 +203,41 @@ impl Workspace {
             )
     }
     pub fn build_state(&self) -> (&'static str, &'static str, Rgba) {
-        if self.busy {
+        if self.exporting {
             (
-                "icons/loader-circle.svg",
+                "phosphor-regular/circle-notch",
+                "正在导出 PDF…",
+                self.style_settings().accent(),
+            )
+        } else if self.format == Format::Markdown && self.issues.is_empty() {
+            ("phosphor-regular/check-circle", "实时排版", rgb(0x299863))
+        } else if self.busy {
+            (
+                "phosphor-regular/circle-notch",
                 "编译中",
                 self.style_settings().accent(),
             )
         } else if self.timer.is_some() {
-            ("icons/loader.svg", "等待编译", self.icon_ink())
-        } else if !self.issues.is_empty() && self.preview.is_some() {
-            ("icons/triangle-alert.svg", "编译警告", rgb(0xcd8122))
+            ("phosphor-regular/circle-notch", "等待编译", self.icon_ink())
+        } else if !self.issues.is_empty() && self.has_locations() {
+            ("phosphor-regular/warning-circle", "编译警告", rgb(0xcd8122))
         } else if !self.issues.is_empty() {
-            ("icons/circle-x.svg", "编译失败", rgb(0xd45153))
+            ("phosphor-regular/warning-circle", "编译失败", rgb(0xd45153))
         } else if self.preview.is_some() {
-            ("icons/circle-check.svg", "编译成功", rgb(0x299863))
+            ("phosphor-regular/check-circle", "编译成功", rgb(0x299863))
         } else {
-            ("icons/info.svg", "待编译", self.icon_ink())
+            ("phosphor-regular/info", "待编译", self.icon_ink())
         }
     }
     fn build_indicator(&self, cx: &Context<Self>) -> Stateful<Div> {
         let (icon, text, color) = self.build_state();
         let mut label = self.tr(text).to_string();
-        let tip = self.tr("查看编译问题");
+        let md = self.format == Format::Markdown;
+        let tip = self.tr(if md {
+            "选择 Markdown 排版模板"
+        } else {
+            "查看编译问题"
+        });
         if !self.issues.is_empty() && !self.busy {
             label.push_str(&format!(" ({})", self.issues.len()));
         }
@@ -233,7 +254,14 @@ impl Workspace {
             .font_weight(FontWeight::SEMIBOLD)
             .child(glyph(icon, 16., color))
             .child(label)
-            .on_click(cx.listener(|app, _, w, cx| app.handle(Command::Tab(Tab::Issues), w, cx)))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                if md {
+                    app.handle(Command::Preferences, w, cx);
+                    app.handle(Command::Category(preferences::Category::Markdown), w, cx);
+                } else {
+                    app.handle(Command::Tab(Tab::Issues), w, cx)
+                }
+            }))
     }
     pub(crate) fn math_panel(&self, cx: &Context<Self>) -> Div {
         let mut panel = column().p_4().gap_3();
@@ -353,7 +381,9 @@ impl Render for Workspace {
             .pb_4()
             .bg(rgb(if s.dark() { 0x222a36 } else { 0xe6ebf1 }));
         let width = self.page_width(w);
-        if !self.images.is_empty() {
+        if self.format == Format::Markdown {
+            paper = self.markdown_flow(paper, cx);
+        } else if !self.images.is_empty() {
             paper = paper
                 .flex()
                 .flex_col()

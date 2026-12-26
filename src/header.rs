@@ -382,6 +382,13 @@ mod tests {
             assert!(files.size.width <= px(128.) && files.size.height <= px(34.));
             let header = cx.debug_bounds("header").unwrap();
             assert_eq!(header.size.height, px(HEIGHT));
+            let edit = cx.debug_bounds("editing-group").unwrap();
+            assert!(
+                (edit.center().x - header.center().x).abs() <= px(1.),
+                "{chrome:?} {edit:?}"
+            );
+            let left_gap = cx.debug_bounds("header-space-left").unwrap();
+            assert!(left_gap.size.width > px(32.), "{chrome:?} {left_gap:?}");
             let gap = cx.debug_bounds("header-space").unwrap();
             assert!(gap.size.width > px(32.), "{chrome:?} {gap:?}");
             let close = cx.debug_bounds("icons/window-close.svg");

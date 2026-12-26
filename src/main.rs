@@ -79,6 +79,7 @@ enum Family {
     Ui,
     Editor,
     Markdown,
+    Latin,
 }
 #[derive(Clone, Copy)]
 enum Command {
@@ -132,8 +133,8 @@ enum Command {
     Export,
     Preferences,
     Category(preferences::Category),
-    Mica,
     Theme(usize),
+    MarkdownTemplate(markdown::Template),
     Size(Family, i8),
     FontList(Family),
     Font(Family, usize),
@@ -169,7 +170,6 @@ struct Workspace {
     font_list: Option<Family>,
     category: preferences::Category,
     about_detail: Option<preferences::AboutDetail>,
-    sample: preferences::Sample,
     settings_focus: FocusHandle,
     settings_notice: Option<String>,
     workspace_focus: FocusHandle,
@@ -286,7 +286,6 @@ impl Workspace {
             font_list: None,
             category: preferences::Category::Appearance,
             about_detail: None,
-            sample: Default::default(),
             settings_focus: cx.focus_handle(),
             settings_notice: None,
             workspace_focus: cx.focus_handle(),
@@ -314,6 +313,7 @@ impl Workspace {
         self.timer = None;
         self.queued = false;
         let delay = match self.format {
+            Format::Markdown => return self.refresh_markdown(cx),
             Format::Latex if !self.settings.latex_auto => {
                 self.status = "手动编译 · 按编译按钮更新预览".into();
                 return;
@@ -436,7 +436,16 @@ impl Workspace {
         }
         Ok(())
     }
+    fn refresh_markdown(&mut self, cx: &mut Context<Self>) {
+        self.flow = markdown::Flow::parse(&self.editor.read(cx).value());
+        let anchors = self.flow.anchors();
+        self.linked.set_anchors(anchors);
+        self.status = self.settings.markdown_template.name().into();
+    }
     fn build(&mut self, cx: &mut Context<Self>) {
+        if self.format == Format::Markdown {
+            return self.refresh_markdown(cx);
+        }
         self.timer = None;
         if self.busy {
             self.queued = true;
@@ -466,8 +475,6 @@ impl Workspace {
         let preferred = self.latex_engine;
         let main = target.clone();
         let cli = self.settings.typst_cli.clone();
-        let font = self.settings.markdown.clone();
-        let size = self.settings.markdown_size;
         let task = cx.background_executor().spawn(async move {
             if let (Format::Typst, Some(exe)) = (format, cli) {
                 return system_typst::compile(&exe, &source, path.as_deref());
@@ -477,7 +484,7 @@ impl Workspace {
             if let Some(main) = main.filter(|_| !buffers.is_empty()) {
                 engine::project(&main, &buffers, preferred)
             } else {
-                engine::compile(format, source, path, (&font, size), preferred)
+                engine::compile(format, source, path, preferred)
             }
         });
         let id = self.id;
@@ -520,9 +527,6 @@ impl Workspace {
                                 for item in &mut app.issues {
                                     if item.path.is_none() {
                                         item.path = target.clone();
-                                    }
-                                    if format == Format::Markdown {
-                                        item.line = None;
                                     }
                                 }
                                 app.status = format!("编译失败 · {}", app.issues[0].summary);
@@ -569,7 +573,6 @@ impl Workspace {
         if let Some(previous) = before {
             self.remember(previous, cx);
         }
-        self.update_sample(cx);
         if was_open && !self.preferences && !matches!(cmd, Command::ApplySettings) {
             self.settings.apply(cx);
         }
@@ -626,7 +629,6 @@ impl Workspace {
                 self.draft.english = english;
                 self.draft.apply(cx);
             }
-            Mica => self.draft.mica = !self.draft.mica,
             Appearance(mode) => {
                 self.draft.appearance = mode;
                 self.draft.apply(cx);
@@ -904,10 +906,14 @@ impl Workspace {
                 self.build(cx);
             }
             Export => {
-                let out = self
-                    .preview
-                    .as_ref()
-                    .ok_or_else(|| anyhow::anyhow!("请先编译预览"))?;
+                let markdown = self.format == Format::Markdown;
+                if markdown {
+                    anyhow::ensure!(
+                        !self.editor.read(cx).is_composing(),
+                        "请先完成输入法选词，再导出 PDF"
+                    );
+                    anyhow::ensure!(!self.exporting, "正在导出 PDF…");
+                }
                 let stem = self
                     .project
                     .target(self.path.as_deref())
@@ -928,8 +934,37 @@ impl Workspace {
                             .is_some_and(|s| s.eq_ignore_ascii_case("pdf")),
                         "请选择 PDF 文件"
                     );
-                    write_atomic(&path, &out.pdf)?;
-                    self.status = "PDF 已导出".into();
+                    if markdown {
+                        let text = self.editor.read(cx).value().to_string();
+                        let style = markdown::Style::new(&self.settings, &self.fonts);
+                        let id = self.id;
+                        self.exporting = true;
+                        self.status = "正在导出 PDF…".into();
+                        let job = cx.background_executor().spawn(async move {
+                            write_atomic(&path, &markdown::pdf(&text, &style)?)
+                        });
+                        cx.spawn(async move |this, cx| {
+                            let result = job.await;
+                            let _ = this.update(cx, |app, cx| {
+                                app.for_document(id, |app, _| {
+                                    app.exporting = false;
+                                    app.status = match result {
+                                        Ok(()) => "PDF 已导出".into(),
+                                        Err(e) => format!("{} · {e:#}", app.tr("PDF 导出失败")),
+                                    };
+                                });
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                    } else {
+                        let out = self
+                            .preview
+                            .as_ref()
+                            .ok_or_else(|| anyhow::anyhow!("请先编译预览"))?;
+                        write_atomic(&path, &out.pdf)?;
+                        self.status = "PDF 已导出".into();
+                    }
                 }
             }
             Category(page) => {
@@ -984,6 +1019,12 @@ impl Workspace {
                 }
             }
             Zoom(d) => self.zoom = (self.zoom + d).clamp(50, 220),
+            MarkdownTemplate(t) => {
+                self.draft.markdown_template = t;
+                self.draft.markdown.clear();
+                self.draft.markdown_latin.clear();
+                self.font_list = None;
+            }
             Theme(_) | Size(..) | Font(..) => {
                 let s = &mut self.draft;
                 match cmd {
@@ -996,6 +1037,7 @@ impl Workspace {
                             Family::Ui => &mut s.ui,
                             Family::Editor => &mut s.editor,
                             Family::Markdown => &mut s.markdown,
+                            Family::Latin => &mut s.markdown_latin,
                         };
                         *target = self.fonts[i].clone();
                         self.font_list = None;
@@ -1006,7 +1048,7 @@ impl Workspace {
                     Size(Family::Editor, d) => {
                         s.editor_size = s.editor_size.saturating_add_signed(d).clamp(11, 32)
                     }
-                    Size(Family::Markdown, d) => {
+                    Size(Family::Markdown | Family::Latin, d) => {
                         s.markdown_size = s.markdown_size.saturating_add_signed(d).clamp(8, 40)
                     }
                     _ => unreachable!(),
@@ -1170,16 +1212,14 @@ mod tests {
         });
         let view = workspace.unwrap();
         let pane = cx.debug_bounds("paper-scroll").unwrap();
-        let page = cx.debug_bounds("page-box").unwrap();
-        let raster = cx.debug_bounds("page-image").unwrap();
-        assert_eq!(pane.origin.y, page.origin.y);
-        assert_eq!(page, raster);
-        assert!(
-            (f32::from(page.size.height) / f32::from(page.size.width) - 297. / 210.).abs() < 0.005
-        );
+        let first = cx.debug_bounds("md-block-0").unwrap();
+        assert!(pane.contains(&first.center()));
+        assert!(cx.debug_bounds("page-box").is_none());
+        assert!(cx.debug_bounds("page-number").is_none());
+        assert!(cx.debug_bounds("icon-phosphor-regular/play").is_none());
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
-                assert!(!app.images.is_empty(), "{}", app.status);
+                assert!(app.images.is_empty() && app.preview.is_none() && !app.busy);
                 app.handle(Command::Preferences, w, cx);
                 app.handle(Command::FontList(super::Family::Ui), w, cx);
             })
@@ -1220,6 +1260,16 @@ mod tests {
                 });
             });
         };
+        edit(cx);
+        advance(cx, 0);
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                assert!(app.timer.is_none() && app.preview.is_none() && !app.busy);
+                assert!(!app.flow.anchors().is_empty());
+                app.load(None, Format::Typst, "= Example".into(), w, cx);
+            })
+        });
+        advance(cx, 0);
         edit(cx);
         advance(cx, 300);
         edit(cx);

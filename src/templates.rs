@@ -159,7 +159,6 @@ impl Workspace {
             );
         }
         let layout = menu
-            .left(px(10.))
             .flex_row()
             .p_2()
             .gap_3()
@@ -241,7 +240,7 @@ mod tests {
     fn builtin_templates() {
         for (i, t) in ALL.iter().enumerate().filter(|(_, t)| t.typst.is_some()) {
             let src = source(Format::Typst, i, &[]);
-            let out = engine::compile(Format::Typst, src, None, ("", 11), None)
+            let out = engine::compile(Format::Typst, src, None, None)
                 .unwrap_or_else(|e| panic!("{} {e:#}", t.title[1]));
             assert!(out.pdf.starts_with(b"%PDF"));
             assert_eq!(
@@ -280,7 +279,7 @@ mod tests {
                     continue;
                 }
                 let src = source(format, i, &[]);
-                let out = engine::compile(format, src, None, ("", 11), None)
+                let out = engine::compile(format, src, None, None)
                     .unwrap_or_else(|e| panic!("{format:?} {i} {e:#}"));
                 assert!(!out.pages.is_empty());
                 if i == 4 {

@@ -45,11 +45,10 @@ impl Workspace {
         second: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let header = id == "compile-mode";
         let fill = self.style_settings().header_accent();
         let tint = self.tint();
         self.joined(
-            if header { 30. } else { 32. },
+            32.,
             items.into_iter().enumerate().map(|(index, (label, cmd))| {
                 let selected = second == (index == 1);
                 row()
@@ -57,14 +56,8 @@ impl Workspace {
                     .debug_selector(move || format!("{id}-{index}").into())
                     .justify_center()
                     .whitespace_nowrap()
-                    .w(px(if header {
-                        54.
-                    } else if id == "language" {
-                        94.
-                    } else {
-                        78.
-                    }))
-                    .text_size(px(if header { 12. } else { 13. }))
+                    .w(px(if id == "language" { 94. } else { 78. }))
+                    .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .when_else(
                         selected,
@@ -86,6 +79,14 @@ impl Workspace {
         )
     }
 
+    fn tool_group(&self, height: f32, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+        row()
+            .gap_0()
+            .h(px(height))
+            .flex_shrink_0()
+            .children(buttons)
+    }
+
     pub fn toolbar(&self, chrome: Chrome, w: &Window, cx: &Context<Self>) -> Div {
         use Command::*;
         let s = self.style_settings();
@@ -100,30 +101,39 @@ impl Workspace {
             };
         let cell = if compact { 28. } else { 31. };
         let tool = |path, tip, cmd| self.icon(path, tip, cmd, cx).w(px(cell));
+        let gap = px(if compact { 3. } else { 7. });
+        let shell = |bar: Div| {
+            bar.when(matches!(chrome, Chrome::Windows | Chrome::Linux), |bar| {
+                bar.child(self.window_buttons(chrome, w, cx))
+            })
+        };
         let bar = row()
             .debug_selector(|| "header".into())
             .h(px(HEIGHT))
-            .gap(px(if compact { 5. } else { 9. }))
-            .flex_shrink_0()
-            .pl(px(12.))
-            .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }));
-        let bar = if self.preferences {
-            bar.child(tool("phosphor-regular/arrow-left", "返回文稿", Preferences))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.tr("设置")),
-                )
-                .child(self.header_space(chrome, w, cx))
-                .child(
-                    self.button("apply", "应用", ApplySettings, true, cx)
-                        .debug_selector(|| "settings-apply".into())
-                        .text_sm()
-                        .h(px(30.)),
-                )
+            .gap(gap)
+            .flex_shrink_0();
+        if self.preferences {
+            let bar = bar
+                .pl(px(12.))
+                .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }));
+            shell(
+                bar.child(tool("phosphor-regular/arrow-left", "返回文稿", Preferences))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.tr("设置")),
+                    )
+                    .child(self.header_space(chrome, w, cx))
+                    .child(
+                        self.button("apply", "应用", ApplySettings, true, cx)
+                            .debug_selector(|| "settings-apply".into())
+                            .text_sm()
+                            .h(px(30.)),
+                    ),
+            )
         } else {
             let files = self
-                .joined(
+                .tool_group(
                     30.,
                     [
                         tool(
@@ -165,7 +175,7 @@ impl Workspace {
                     ],
                 )
                 .debug_selector(|| "file-group".into());
-            let history = self.joined(
+            let history = self.tool_group(
                 30.,
                 [
                     tool(
@@ -180,7 +190,7 @@ impl Workspace {
                     ),
                 ],
             );
-            let writing = self.joined(
+            let writing = self.tool_group(
                 30.,
                 [
                     tool("phosphor-regular/sigma", "公式与符号", Math),
@@ -211,7 +221,7 @@ impl Workspace {
                 )
                 .debug_selector(|| "layout-group".into());
             let focus = self.nav.restore.is_some();
-            let arrange = self.joined(
+            let arrange = self.tool_group(
                 30.,
                 [
                     tool(
@@ -250,80 +260,71 @@ impl Workspace {
                     cx,
                 )
                 .w(px(if compact { 32. } else { 36. }));
+            let divider = || {
+                div()
+                    .w(px(1.))
+                    .h(px(17.))
+                    .flex_shrink_0()
+                    .bg(rgba(if s.dark() { 0xffffff40 } else { 0x23364730 }))
+            };
             let export = tool("phosphor-regular/file-arrow-down", "导出 PDF", Export);
-            let bar = bar
-                .child(files)
+            // Equal flexible wings keep editing commands centered even when
+            // the document format or the compositor's window controls change.
+            let wing = || row().h_full().gap(gap).flex_1().min_w_0();
+            let inset = || div().w(px(12.) - gap).flex_shrink_0();
+            let bar = bar.gap_0();
+            let left = wing().child(inset()).child(files).child(divider());
+            let left = if tex {
+                let mode = tool(
+                    "phosphor-regular/arrows-clockwise",
+                    if s.latex_auto {
+                        "自动编译已开启，点击切换为手动"
+                    } else {
+                        "手动编译，点击开启自动编译"
+                    },
+                    Mode(!s.latex_auto),
+                );
+                left.child(self.joined(30., [self.engine_button(cx), mode, build]))
+                    .child(tool(
+                        "phosphor-regular/trash",
+                        "清理当前文稿的 build 编译文件",
+                        Clean,
+                    ))
+                    .child(divider())
+            } else if self.format == Format::Typst {
+                left.child(self.joined(30., [build])).child(divider())
+            } else {
+                left
+            };
+            let left = left.child(self.joined(30., [export])).child(
+                self.header_space(chrome, w, cx)
+                    .debug_selector(|| "header-space-left".into()),
+            );
+            let editing = row()
+                .debug_selector(|| "editing-group".into())
+                .h_full()
+                .gap(gap)
+                .flex_shrink_0()
                 .child(history)
-                .child(writing)
+                .child(divider())
+                .child(writing);
+            let right = wing()
                 .child(self.header_space(chrome, w, cx))
                 .child(layout)
-                .child(arrange);
-            let bar = if tex {
-                let mode = if compact {
-                    let hint = self.tr(if s.latex_auto {
-                        "切换为手动编译"
+                .child(arrange)
+                .child(divider())
+                .child(tool(
+                    "phosphor-regular/gear-six",
+                    if mac {
+                        "设置  ⌘,"
                     } else {
-                        "切换为自动编译"
-                    });
-                    self.joined(
-                        30.,
-                        [row()
-                            .id("toggle-mode")
-                            .w(px(52.))
-                            .justify_center()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .cursor_pointer()
-                            .when(s.latex_auto, |v| {
-                                v.bg(self.tint()).text_color(s.header_accent())
-                            })
-                            .tooltip(move |w, cx| Tooltip::new(hint).build(w, cx))
-                            .hover({
-                                let tint = self.tint();
-                                move |v| v.bg(tint)
-                            })
-                            .on_click(cx.listener(move |app, _, w, cx| {
-                                app.handle(Mode(!app.settings.latex_auto), w, cx)
-                            }))
-                            .child(self.tr(if s.latex_auto { "自动" } else { "手动" }))],
-                    )
-                } else {
-                    self.segments(
-                        "compile-mode",
-                        [("手动", Mode(false)), ("自动", Mode(true))],
-                        s.latex_auto,
-                        cx,
-                    )
-                };
-                bar.child(mode)
-                    .child(self.joined(30., [self.engine_button(cx), build]))
-                    .child(self.joined(
-                        30.,
-                        [
-                            export,
-                            tool(
-                                "phosphor-regular/trash",
-                                "清理当前文稿的 build 编译文件",
-                                Clean,
-                            ),
-                        ],
-                    ))
-            } else {
-                bar.child(self.joined(30., [build, export]))
-            };
-            bar.child(tool(
-                "phosphor-regular/gear-six",
-                if mac {
-                    "设置  ⌘,"
-                } else {
-                    "设置  Ctrl+,"
-                },
-                Preferences,
-            ))
-        };
-        bar.when(matches!(chrome, Chrome::Windows | Chrome::Linux), |bar| {
-            bar.child(self.window_buttons(chrome, w, cx))
-        })
+                        "设置  Ctrl+,"
+                    },
+                    Preferences,
+                ));
+            let right = shell(right).when(chrome != Chrome::Windows, |v| v.child(inset()));
+            bar.child(left).child(editing).child(right)
+        }
     }
 
     pub fn preview_controls(&self, w: &Window, cx: &Context<Self>) -> impl IntoElement {
@@ -331,6 +332,7 @@ impl Workspace {
         let width = self.preview_width(w);
         let compact = width < 375.;
         let n = self.images.len();
+        let markdown = self.format == Format::Markdown;
         let tool = |path, tip, cmd| {
             self.icon(path, tip, cmd, cx)
                 .w(px(if compact { 26. } else { 29. }))
@@ -348,7 +350,7 @@ impl Workspace {
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap()
                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
-                .when(n > 0, |v| {
+                .when(n > 0 || markdown, |v| {
                     v.cursor_pointer()
                         .hover(move |v| v.bg(tint))
                         .active(move |v| v.bg(Rgba { a: 0.23, ..tint }))
@@ -403,14 +405,14 @@ impl Workspace {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(self.muted_ink())
                         .child(if self.format == Format::Markdown {
-                            "PDF · A4"
+                            self.tr("阅读预览")
                         } else {
                             "PDF"
                         }),
                 )
             })
             .child(spacer())
-            .child(pages)
+            .when(!markdown, |v| v.child(pages))
             .child(zoom)
             .when(self.panels[1], |v| {
                 let linked = self.settings.linked_scroll;
@@ -429,7 +431,11 @@ impl Workspace {
                 );
                 let reveal = tool(
                     "phosphor-regular/note-pencil",
-                    "定位光标所在的 PDF 位置",
+                    if markdown {
+                        "定位到预览中的当前段落"
+                    } else {
+                        "定位光标所在的 PDF 位置"
+                    },
                     Reveal,
                 );
                 v.child(self.joined(28., [reveal, sync]))
@@ -466,6 +472,16 @@ mod tests {
             cx.simulate_resize(size(px(width), px(650.)));
             cx.run_until_parked();
             let layout = cx.debug_bounds("layout-group").unwrap();
+            let edit = cx.debug_bounds("editing-group").unwrap();
+            let export = cx
+                .debug_bounds("icon-phosphor-regular/file-arrow-down")
+                .unwrap();
+            assert!(
+                (edit.center().x - px(width / 2.)).abs() <= px(1.),
+                "{edit:?}"
+            );
+            assert!(export.right() < edit.left() && edit.right() < layout.left());
+
             let sidebar = cx.debug_bounds("toggle-sidebar").unwrap();
             let editor = cx.debug_bounds("toggle-editor").unwrap();
             let paper = cx.debug_bounds("toggle-preview").unwrap();
@@ -488,8 +504,8 @@ mod tests {
             cx.simulate_click(paper.center(), Default::default());
             cx.update(|_, cx| assert_eq!(view.read(cx).panels, [true, true, true]));
         }
-        let a = cx.debug_bounds("compile-mode-0").unwrap();
-        let b = cx.debug_bounds("compile-mode-1").unwrap();
+        let a = cx.debug_bounds("engine-choice").unwrap();
+        let b = cx.debug_bounds("compile-mode").unwrap();
         assert_eq!(a.right(), b.left());
         cx.simulate_keystrokes(if cfg!(target_os = "macos") {
             "cmd-n"
@@ -526,6 +542,17 @@ mod tests {
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         cx.update(|_, cx| assert!(view.read(cx).rename.is_none()));
+        let edit = cx.debug_bounds("editing-group").unwrap();
+        for format in [Format::Markdown, Format::Typst] {
+            cx.update(|w, cx| {
+                view.update(cx, |app, cx| {
+                    app.settings.typst_cli = None;
+                    app.load(None, format, String::new(), w, cx);
+                })
+            });
+            cx.run_until_parked();
+            assert_eq!(cx.debug_bounds("editing-group").unwrap(), edit);
+        }
         cx.update(|w, cx| view.update(cx, |app, cx| app.handle(Command::Preferences, w, cx)));
         cx.run_until_parked();
         assert_eq!(

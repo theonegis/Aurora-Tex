@@ -25,6 +25,7 @@ pub struct Navigation {
     past: Vec<Location>,
     future: Vec<Location>,
     pub templates: Option<Format>,
+    pub new_tab: Option<Pixels>,
     pub engines: Option<(Pixels, Vec<&'static str>)>,
     pub prompt: Option<(bool, Entity<InputState>, Subscription)>,
     pub reversed: bool,
@@ -157,6 +158,7 @@ impl Workspace {
     pub fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.nav.prompt = None;
         self.new_menu = false;
+        self.nav.new_tab = None;
         self.nav.templates = None;
         self.nav.engines = None;
         self.math_open = false;
@@ -206,10 +208,23 @@ impl Workspace {
                 .clamp(px(8.), px((content_width(w) - 228.).max(8.)));
             self.engine_menu(menu.left(left).w(px(220.)), installed, cx)
         } else if self.math_open {
-            menu.left(px((content_width(w) - 710.).clamp(8., 160.)))
+            menu.left(px(((content_width(w) - 694.) / 2.).max(8.)))
                 .w(px(694.))
                 .child(self.math_panel(cx))
         } else {
+            let menu = if let Some(x) = self.nav.new_tab {
+                let width = if self.nav.templates.is_some() {
+                    760.
+                } else {
+                    194.
+                };
+                let left = (f32::from(x - content_left(w)) - width + 16.)
+                    .clamp(8., (content_width(w) - width - 8.).max(8.));
+                menu.left(px(left))
+                    .top(px(chrome.title_height(w) + header::HEIGHT + STRIP + 2.))
+            } else {
+                menu.left(px(10.))
+            };
             self.new_document_menu(menu, cx)
         };
         div()
@@ -423,26 +438,30 @@ fn engine_title(engine: &str) -> &str {
 impl Workspace {
     pub fn engine_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         let tint = self.tint();
-        let tip = self.tr("编译引擎");
+        let tip = format!(
+            "{} · {}",
+            self.tr("编译引擎"),
+            self.latex_engine
+                .map(engine_title)
+                .unwrap_or(self.tr("自动识别"))
+        );
         row()
             .id("engine-choice")
             .debug_selector(|| "engine-choice".into())
             .h(px(30.))
-            .w(px(96.))
-            .gap_1()
-            .px_2()
-            .justify_between()
+            .w(px(46.))
+            .gap(px(2.))
+            .justify_center()
             .flex_shrink_0()
             .when(self.nav.engines.is_some(), |v| v.bg(tint))
-            .text_size(px(13.))
             .cursor_pointer()
             .hover(move |v| v.bg(tint))
-            .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
-            .child(
-                self.latex_engine
-                    .map(engine_title)
-                    .unwrap_or(self.tr("自动识别")),
-            )
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .child(header::glyph(
+                "phosphor-regular/package",
+                18.,
+                self.icon_ink(),
+            ))
             .child(header::glyph(
                 "phosphor-regular/caret-down",
                 13.,

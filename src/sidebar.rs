@@ -91,6 +91,7 @@ impl Workspace {
         docs.sort_by_key(|d| d.id);
         let accent = self.settings.accent();
         let tint = self.tint();
+        let tab_width = (480. / docs.len() as f32).clamp(132., 192.);
         let mut tabs = row()
             .h_full()
             .text_size(px(13.))
@@ -113,26 +114,33 @@ impl Workspace {
             );
             tabs = tabs.child(
                 row()
+                    .group("document-tab")
+                    .debug_selector(move || format!("document-tab-{id}").into())
                     .gap_1()
-                    .px_2()
-                    .h_full()
+                    .pl_2()
+                    .pr_1()
+                    .h(px(29.))
+                    .w(px(tab_width))
+                    .rounded(px(7.))
                     .flex_shrink_0()
-                    .border_b_2()
+                    .border_1()
                     .border_color(transparent_black())
                     .text_color(self.muted_ink())
                     .when_else(
                         id == self.id,
                         |v| {
                             v.bg(self.surface())
-                                .border_color(accent)
+                                .border_color(self.line())
                                 .text_color(self.icon_ink())
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
-                        |v| v.hover(move |v| v.bg(tint)),
+                        |v| v.hover(move |v| v.bg(Rgba { a: 0.055, ..accent })),
                     )
                     .child(
                         row()
                             .id(("document", id))
+                            .flex_1()
+                            .min_w_0()
                             .h_full()
                             .gap_1()
                             .cursor_pointer()
@@ -145,8 +153,13 @@ impl Workspace {
                                     app.handle(Command::Rename, w, cx);
                                 }
                             }))
-                            .child(doc.format.badge())
-                            .child(div().max_w(px(155.)).truncate().child(name))
+                            .child(
+                                doc.format
+                                    .badge()
+                                    .size(px(17.))
+                                    .when(id != self.id, |v| v.text_color(self.muted_ink())),
+                            )
+                            .child(div().flex_1().min_w_0().truncate().child(name))
                             .when(doc.dirty(cx), |v| {
                                 v.child(div().size(px(6.)).rounded_full().bg(accent))
                             }),
@@ -154,6 +167,11 @@ impl Workspace {
                     .child(
                         row()
                             .id(("close-doc", id))
+                            .debug_selector(move || format!("close-doc-{id}").into())
+                            .flex_shrink_0()
+                            .when(id != self.id, |v| {
+                                v.invisible().group_hover("document-tab", |v| v.visible())
+                            })
                             .tooltip(move |w, cx| {
                                 gpui_component::tooltip::Tooltip::new(close_tip).build(w, cx)
                             })
@@ -169,7 +187,28 @@ impl Workspace {
                     ),
             );
         }
-        r.child(tabs)
+        r.gap_1().child(tabs).child(
+            row()
+                .id("new-tab")
+                .debug_selector(|| "new-tab".into())
+                .size(px(28.))
+                .flex_shrink_0()
+                .justify_center()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(move |v| v.bg(tint))
+                .tooltip({
+                    let tip = self.tr("新建文稿");
+                    move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
+                })
+                .child(glyph("phosphor-regular/plus", 16., self.icon_ink()))
+                .on_click(cx.listener(|app, e: &ClickEvent, w, cx| {
+                    app.handle(Command::NewMenu, w, cx);
+                    if app.new_menu {
+                        app.nav.new_tab = Some(e.position().x);
+                    }
+                })),
+        )
     }
     pub fn sidebar(&self, cx: &Context<Self>) -> Div {
         let accent = self.settings.accent();
@@ -439,7 +478,11 @@ impl Workspace {
                             .hover(move |d| d.bg(tint))
                             .child(
                                 row()
-                                    .child(glyph("icons/triangle-alert.svg", 16., rgb(0xd97842)))
+                                    .child(glyph(
+                                        "phosphor-regular/warning-circle",
+                                        16.,
+                                        rgb(0xd97842),
+                                    ))
                                     .child(
                                         div()
                                             .font_weight(FontWeight::BOLD)
@@ -462,5 +505,47 @@ impl Workspace {
             }
         }
         pane.child(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Format, Root, Workspace};
+    use gpui::{AppContext, TestAppContext};
+    #[gpui::test]
+    fn hover_close_and_new_tab(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            workspace = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = workspace.unwrap();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.load(None, Format::Markdown, "# First".into(), w, cx);
+                app.load(None, Format::Markdown, "# Second".into(), w, cx);
+            })
+        });
+        cx.run_until_parked();
+        let tab = cx.debug_bounds("document-tab-1").unwrap();
+        cx.simulate_mouse_move(tab.center(), None, Default::default());
+        cx.run_until_parked();
+        let close = cx.debug_bounds("close-doc-1").unwrap();
+        cx.simulate_mouse_move(close.center(), None, Default::default());
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("document-tab-1").unwrap(), tab);
+        cx.simulate_click(close.center(), Default::default());
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert_eq!(app.documents().count(), 1);
+            assert_eq!(app.id, 2);
+        });
+        let add = cx.debug_bounds("new-tab").unwrap();
+        cx.simulate_click(add.center(), Default::default());
+        cx.run_until_parked();
+        let menu = cx.debug_bounds("toolbar-popup").unwrap();
+        assert!(menu.top() >= add.bottom());
     }
 }

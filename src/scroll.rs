@@ -21,6 +21,12 @@ impl Linked {
             .iter()
             .any(|a| a.file.is_none() || a.file.as_deref() == path)
     }
+    pub fn set_anchors(&mut self, anchors: Vec<Anchor>) {
+        self.anchors = anchors.into();
+        self.marker = None;
+        self.target = None;
+        self.last_reset();
+    }
     pub fn last_reset(&mut self) {
         self.last = None;
     }
@@ -59,22 +65,37 @@ impl Document {
                 (image, aspect)
             })
             .collect();
-        self.linked.anchors = std::mem::take(&mut out.anchors).into();
-        self.linked.marker = None;
-        self.linked.target = None;
-        self.linked.last_reset();
+        self.linked.set_anchors(std::mem::take(&mut out.anchors));
+    }
+    fn anchor_y(&self, a: &Anchor, width: f32) -> f32 {
+        self.images
+            .get(a.page)
+            .map_or(0., |(_, aspect)| a.y * width * aspect)
+    }
+    pub fn has_locations(&self) -> bool {
+        self.format == Format::Markdown || self.preview.is_some()
     }
     fn compute_curve(&mut self, m: Metrics, cx: &App) {
         let mut height = 0.;
-        let tops = self
-            .images
-            .iter()
-            .map(|(_, aspect)| {
-                let top = height;
-                height += m.width * aspect + GAP;
-                top
-            })
-            .collect::<Vec<_>>();
+        let tops = if self.format == Format::Markdown {
+            let origin = self.paper_scroll.bounds().top();
+            (0..self.linked.anchors.len())
+                .map_while(|i| {
+                    self.paper_scroll
+                        .bounds_for_item(i)
+                        .map(|b| f32::from(b.top() - origin))
+                })
+                .collect()
+        } else {
+            self.images
+                .iter()
+                .map(|(_, aspect)| {
+                    let top = height;
+                    height += m.width * aspect + GAP;
+                    top
+                })
+                .collect::<Vec<_>>()
+        };
         let mut offset = 0.;
         let rows = self
             .editor
@@ -101,7 +122,7 @@ impl Document {
                 if let (Some(&row), Some(&top)) = (rows.get(a.line), tops.get(a.page)) {
                     // Align the reading line near the upper third of each pane.
                     let x = row - m.source_height * 0.3;
-                    let y = top + a.y * m.width * self.images[a.page].1 - m.paper_height * 0.3;
+                    let y = top + self.anchor_y(a, m.width) - m.paper_height * 0.3;
                     if x > 0. && y > 0. && x < m.source_max && y < m.paper_max {
                         candidates.push((x, y));
                     }
@@ -148,7 +169,7 @@ impl Workspace {
                     a.column.abs_diff(pos.character as usize),
                 )
             })
-            .filter(|_| self.preview.is_some())
+            .filter(|_| self.has_locations())
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("{}", self.tr("当前预览没有可用的源码位置")))?;
         self.nav.restore = None;
@@ -182,7 +203,7 @@ impl Workspace {
             .iter()
             .filter(|a| a.page == page)
             .min_by(|a, b| score(a).total_cmp(&score(b)))
-            .filter(|_| self.preview.is_some())
+            .filter(|_| self.has_locations())
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("{}", self.tr("当前预览没有可用的源码位置")))?;
         let before = self.location(cx);
@@ -227,7 +248,7 @@ impl Workspace {
         });
         self.remember(before, cx);
         self.status = format!("已定位到第 {} 行", a.line + 1);
-        if self.preview.is_some() {
+        if self.has_locations() {
             self.highlight_pdf(a, cx);
         }
         Ok(())
@@ -246,7 +267,7 @@ impl Workspace {
                         if app.id == id
                             && !app.preferences
                             && app.panels[2]
-                            && !app.images.is_empty()
+                            && (app.format == Format::Markdown || !app.images.is_empty())
                         {
                             app.sync_scroll(width, cx);
                         }
@@ -309,8 +330,8 @@ impl Workspace {
         }
         if let Some(a) = self.linked.target.take() {
             if let Some(top) = self.linked.tops.get(a.page) {
-                m.paper = (top + a.y * width * self.images[a.page].1 - m.paper_height * 0.3)
-                    .clamp(0., m.paper_max);
+                m.paper =
+                    (top + self.anchor_y(&a, width) - m.paper_height * 0.3).clamp(0., m.paper_max);
                 let x = (a.x * width + 16. - f32::from(handle.bounds().size.width) * 0.5)
                     .clamp(0., f32::from(handle.max_offset().width));
                 handle.set_offset(point(px(-x), handle.offset().y));
@@ -328,7 +349,7 @@ impl Workspace {
             .tops
             .partition_point(|&top| top <= m.paper + m.paper_height * 0.35)
             .saturating_sub(1);
-        if page != self.page {
+        if self.format != Format::Markdown && page != self.page {
             self.page = page;
             cx.notify();
         }
@@ -399,7 +420,12 @@ mod tests {
         };
         cx.update(|_, cx| {
             let app = view.read(cx);
-            assert!(app.images.len() > 2, "{}", app.status);
+            if format == Format::Markdown {
+                assert!(app.images.is_empty());
+                assert_eq!(app.linked.anchors.len(), 150);
+            } else {
+                assert!(app.images.len() > 2, "{}", app.status);
+            }
             assert!(
                 app.linked.curve.len() > 10,
                 "{} anchors and {} points",
@@ -413,7 +439,9 @@ mod tests {
             assert!(app.paper_scroll.offset().y < px(-900.));
             assert!(app.editor.read(cx).vertical_metrics().0 > 10.);
             assert_eq!(app.editor.read(cx).cursor(), 0);
-            assert!(app.page > 0);
+            if format != Format::Markdown {
+                assert!(app.page > 0);
+            }
         });
         cx.simulate_event(wheel(source, -400.));
         cx.update(|w, cx| {
@@ -460,15 +488,19 @@ mod tests {
         cx.simulate_mouse_down(grip, gpui::MouseButton::Left, Default::default());
         cx.simulate_mouse_move(dest, gpui::MouseButton::Left, Default::default());
         cx.simulate_mouse_up(dest, gpui::MouseButton::Left, Default::default());
-        let page_number = cx.debug_bounds("page-number").unwrap();
-        cx.simulate_click(page_number.center(), Default::default());
-        cx.simulate_input("2");
-        cx.simulate_keystrokes("enter");
-        cx.update(|_, cx| {
-            let app = view.read(cx);
-            assert_eq!(app.page, 1);
-            assert!(app.editor.read(cx).vertical_metrics().0 > 10.);
-        });
+        if format != Format::Markdown {
+            let page_number = cx.debug_bounds("page-number").unwrap();
+            cx.simulate_click(page_number.center(), Default::default());
+            cx.simulate_input("2");
+            cx.simulate_keystrokes("enter");
+            cx.update(|_, cx| {
+                let app = view.read(cx);
+                assert_eq!(app.page, 1);
+                assert!(app.editor.read(cx).vertical_metrics().0 > 10.);
+            });
+        } else {
+            cx.update(|_, cx| assert_eq!(view.read(cx).page, 0));
+        }
         let source = cx.debug_bounds("source-pane").unwrap().center();
         cx.simulate_event(wheel(source, 90000.));
         cx.update(|_, cx| assert_eq!(view.read(cx).paper_scroll.offset().y, px(0.)));
@@ -489,6 +521,14 @@ mod tests {
             let app = view.read(cx);
             assert!(app.paper_scroll.offset().y < px(-50.));
             let marker = app.linked.marker.as_ref().unwrap();
+            if format == Format::Markdown {
+                let block = marker.page + 1;
+                let bounds = app.paper_scroll.bounds_for_item(block).unwrap();
+                expected = app.linked.anchors[block].line;
+                position = bounds.center() + app.paper_scroll.offset();
+                assert!(app.paper_scroll.bounds().contains(&position));
+                return;
+            }
             let bounds = app.paper_scroll.bounds_for_item(marker.page).unwrap();
             let anchor = app
                 .linked

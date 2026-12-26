@@ -20,32 +20,48 @@ fn literal(text: &str) -> String {
     out
 }
 
-fn style(font: &str, size: u8) -> String {
-    let preferred = if font.is_empty() {
-        String::new()
-    } else {
-        format!("{}, ", literal(font))
-    };
-    format!(
-        r#"#set text(size: {size}pt, lang: "zh", font: ({preferred}"Libertinus Serif", "Noto Serif CJK SC", "Songti SC", "Microsoft YaHei", "Noto Sans CJK SC"))
-#set par(leading: 0.8em)
-"#
+mod flow;
+mod style;
+pub use flow::Flow;
+pub use style::{cjk_family, Style, Template};
+use style::{scale, scripts, Decoration};
+
+fn parser(input: &str) -> Parser<'_> {
+    Parser::new_ext(
+        input,
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES,
     )
 }
 
-pub fn convert(input: &str, font: &str, size: u8, offsets: &mut Vec<(usize, usize)>) -> String {
-    let mut out = format!("#set page(paper: \"a4\")\n{}", style(font, size));
+fn convert(input: &str, style: &Style) -> String {
+    let size = style.size;
+    let mut out = format!(
+        r#"#set text(size: {size}pt, lang: "zh", font: ("Libertinus Serif", "Noto Serif CJK SC", "Songti SC", "Microsoft YaHei", "Noto Sans CJK SC"))
+#set par(leading: 0.8em)
+#show link: set text(fill: rgb("215fa7"))
+"#
+    );
+    let mut heading = false;
     let mut code = None::<String>;
     let mut links = Vec::new();
-    let options =
-        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES;
-    let starts: Vec<_> = input.match_indices('\n').map(|(n, _)| n).collect();
-    for (event, range) in Parser::new_ext(input, options).into_offset_iter() {
-        offsets.push((out.len(), starts.partition_point(|&n| n < range.start)));
+    for event in parser(input) {
         match event {
             Event::Start(tag) => match tag {
                 Tag::Heading { level, .. } => {
-                    out.push_str(&format!("#heading(level: {})[", level as u8))
+                    heading = true;
+                    let level = level as u8;
+                    let color = format!("rgb(\"{:06x}\")", style.template.color(false));
+                    let decoration = match (level, style.template.decoration()) {
+                        (1 | 2, Decoration::Bar) => {
+                            format!("stroke: (left: 2.5pt + {color}), inset: (left: 8pt),")
+                        }
+                        (1 | 2, Decoration::Rule) => {
+                            format!("stroke: (bottom: 0.6pt + {color}), inset: (bottom: 4pt),")
+                        }
+                        _ => String::new(),
+                    };
+                    let pt = scale(level) * size as f32;
+                    out.push_str(&format!("#block(width: 100%, sticky: true, {decoration})[#text(size: {pt}pt, weight: \"bold\", fill: {color})["));
                 }
                 Tag::Strong => out.push_str("#strong["),
                 Tag::Emphasis => out.push_str("#emph["),
@@ -70,7 +86,11 @@ pub fn convert(input: &str, font: &str, size: u8, offsets: &mut Vec<(usize, usiz
                 _ => {}
             },
             Event::End(tag) => match tag {
-                TagEnd::Heading(_) | TagEnd::BlockQuote(_) => out.push_str("]\n\n"),
+                TagEnd::Heading(_) => {
+                    heading = false;
+                    out.push_str("]]\n\n");
+                }
+                TagEnd::BlockQuote(_) => out.push_str("]\n\n"),
                 TagEnd::Strong | TagEnd::Emphasis | TagEnd::Strikethrough => out.push(']'),
                 TagEnd::Link if links.pop() == Some(true) => out.push(']'),
                 TagEnd::List(_) | TagEnd::Table => out.push_str(")\n\n"),
@@ -84,7 +104,20 @@ pub fn convert(input: &str, font: &str, size: u8, offsets: &mut Vec<(usize, usiz
             },
             Event::Text(s) if code.is_some() => code.as_mut().unwrap().push_str(&s),
             Event::Text(s) | Event::Html(s) | Event::InlineHtml(s) => {
-                out.push_str(&format!("#text({})", literal(&s)))
+                for (chinese, run) in scripts(&s) {
+                    let family = style.family(heading, chinese);
+                    let preferred = if family.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{}, ", literal(family))
+                    };
+                    let fallback = if style.template.serif(heading) {
+                        "Libertinus Serif"
+                    } else {
+                        "DejaVu Sans"
+                    };
+                    out.push_str(&format!("#text(font: ({preferred}\"{fallback}\", \"Noto Sans CJK SC\", \"Songti SC\", \"Microsoft YaHei\"), {})", literal(run)));
+                }
             }
             Event::Code(s) => out.push_str(&format!("#raw({})", literal(&s))),
             Event::SoftBreak => out.push(' '),
@@ -97,35 +130,90 @@ pub fn convert(input: &str, font: &str, size: u8, offsets: &mut Vec<(usize, usiz
     out
 }
 
-// Use the same font ordering, fallback and point units as exported Markdown.
-// A content-sized page prevents either the text or the last line being clipped.
-pub fn specimen(font: &str, size: u8) -> anyhow::Result<(Vec<u8>, bool)> {
+// Only explicit exports reach the PDF encoder.
+pub fn pdf(input: &str, style: &Style) -> anyhow::Result<Vec<u8>> {
     let dir = tempfile::tempdir()?;
-    let text = format!(
-        r#"#set page(width: 432pt, height: auto, margin: 0pt, fill: white)
-{}晨光落在湖面上，远山渐渐清晰。\
-Aurora over the lake · Aa Bb 0123456789"#,
-        style(font, size)
-    );
-    let (doc, warnings, _) = crate::typeset::typeset(text, dir.path())?;
-    let missing = !font.is_empty()
-        && warnings.iter().any(|i| {
-            i.detail.contains("unknown font family")
-                && i.detail.to_lowercase().contains(&font.to_lowercase())
-        });
-    let page = doc
-        .pages
-        .first()
-        .ok_or_else(|| anyhow::anyhow!("Empty sample"))?;
-    Ok((typst_render::render(page, 8. / 3.).encode_png()?, missing))
+    let src = format!("#set page(paper: \"a4\")\n{}", convert(input, style));
+    let (doc, _, _) = crate::typeset::typeset(src, dir.path())?;
+    typst_pdf::pdf(&doc, &Default::default()).map_err(|e| anyhow::anyhow!("{e:?}"))
 }
 
-#[test]
-fn specimen_respects_font_and_size() {
-    let (a, _) = specimen("Libertinus Serif", 11).unwrap();
-    let (b, _) = specimen("New Computer Modern", 11).unwrap();
-    let (large, _) = specimen("Libertinus Serif", 40).unwrap();
-    assert_ne!(a, b);
-    assert!(crate::engine::aspect(&large) > crate::engine::aspect(&a) * 3.);
-    assert!(specimen("Aurora Missing Family", 12).unwrap().1);
+impl Template {
+    // Small, fixed reference images avoid starting Typst on the settings page.
+    // The larger GPUI specimen uses the actual fonts on the current machine.
+    pub fn thumbnail(self) -> std::sync::Arc<gpui::Image> {
+        use std::sync::{Arc, LazyLock};
+        static IMAGES: LazyLock<[Arc<gpui::Image>; 6]> = LazyLock::new(|| {
+            Template::ALL.map(|t| {
+                let bytes: &[u8] = match t {
+                    Template::Classic => include_bytes!("../assets/markdown/classic.png"),
+                    Template::Clear => include_bytes!("../assets/markdown/clear.png"),
+                    Template::Journal => include_bytes!("../assets/markdown/journal.png"),
+                    Template::Azure => include_bytes!("../assets/markdown/azure.png"),
+                    Template::Coast => include_bytes!("../assets/markdown/coast.png"),
+                    Template::Column => include_bytes!("../assets/markdown/column.png"),
+                };
+                Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Png,
+                    bytes.to_vec(),
+                ))
+            })
+        });
+        IMAGES[self as usize].clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Settings;
+    #[test]
+    fn body_overrides_keep_template_headings() {
+        let s = Settings {
+            markdown_template: Template::Coast,
+            markdown: "Songti SC".into(),
+            markdown_latin: "Georgia".into(),
+            markdown_size: 17,
+            ..Default::default()
+        };
+        let style = Style::new(
+            &s,
+            &[
+                "Georgia".into(),
+                "Helvetica Neue".into(),
+                "Songti SC".into(),
+                "PingFang SC".into(),
+            ],
+        );
+        assert_eq!(style.family(true, true), "PingFang SC");
+        assert_eq!(style.family(true, false), "Helvetica Neue");
+        assert_eq!(style.family(false, false), "Georgia");
+        assert_eq!(style.family(false, true), "Songti SC");
+        let source = convert("中文 English", &style);
+        assert!(
+            source.contains("17pt") && source.contains("Georgia") && source.contains("Songti SC")
+        );
+    }
+
+    #[test]
+    fn template_exports() {
+        for template in Template::ALL {
+            let s = Settings {
+                markdown_template: template,
+                markdown_size: 9,
+                ..Default::default()
+            };
+            let style = Style::new(
+                &s,
+                &[
+                    "Georgia".into(),
+                    "Helvetica Neue".into(),
+                    "Songti SC".into(),
+                    "PingFang SC".into(),
+                ],
+            );
+            let data = pdf("# 标题 Title\n\n## 小节\n\n**正文** A🌊B 中文\n\n- [x] task\n\n|a|b|\n|---|---|\n|1|2|\n\n#panic(\"x\")", &style).unwrap();
+            assert!(data.starts_with(b"%PDF"));
+        }
+    }
 }

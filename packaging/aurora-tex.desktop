@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AuroraTex
+Comment=Edit Markdown, Typst and LaTeX documents
+Comment[zh_CN]=编辑 Markdown、Typst 和 LaTeX 文稿
+Exec=aurora-tex %F
+Icon=aurora-tex
+Terminal=false
+Categories=Office;TextEditor;
+MimeType=text/markdown;text/x-tex;application/x-tex;text/x-typst;
+StartupWMClass=aurora-tex

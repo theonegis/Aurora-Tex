@@ -20,7 +20,7 @@ pub struct Anchor {
     pub file: Option<PathBuf>,
 }
 
-pub fn layout(doc: &PagedDocument, source: &Source, markdown: &[(usize, usize)]) -> Vec<Anchor> {
+pub fn layout(doc: &PagedDocument, source: &Source) -> Vec<Anchor> {
     fn walk(
         frame: &Frame,
         left: f64,
@@ -59,7 +59,7 @@ pub fn layout(doc: &PagedDocument, source: &Source, markdown: &[(usize, usize)])
             let Some(range) = source.range(span) else {
                 return;
             };
-            let (line, column) = if markdown.is_empty() {
+            let (line, column) = {
                 let byte = (range.start + delta).min(range.end);
                 let line = source.lines().byte_to_line(byte).unwrap_or(0);
                 let column = match previous {
@@ -71,21 +71,8 @@ pub fn layout(doc: &PagedDocument, source: &Source, markdown: &[(usize, usize)])
                 };
                 previous = Some((byte, line, column));
                 (line, column)
-            } else {
-                let i = markdown.partition_point(|(pos, _)| *pos <= range.start);
-                if i == 0 {
-                    return;
-                }
-                (markdown[i - 1].1, 0)
             };
             let y = (y / size.y.to_pt()) as f32;
-            if !markdown.is_empty()
-                && result
-                    .last()
-                    .is_some_and(|a: &Anchor| a.line == line && a.y == y && a.page == page)
-            {
-                return;
-            }
             result.push(Anchor {
                 line,
                 column,

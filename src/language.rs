@@ -5,6 +5,32 @@ impl Workspace {
             return key;
         }
         match key {
+            "阅读预览"=>"Reading view",
+            "经典书卷"=>"Classic",
+            "简洁笔记"=>"Minimal",
+            "学术期刊"=>"Journal",
+            "蓝墨文稿"=>"Blue Ink",
+            "海岸手册"=>"Coast",
+            "专栏随笔"=>"Column",
+            "全衬线 · 黑色标题"=>"Serif · Black",
+            "全无衬线 · 黑色标题"=>"Sans · Black",
+            "无衬线标题 · 衬线正文"=>"Sans title · Serif body",
+            "全衬线 · 蓝色标题"=>"Serif · Blue",
+            "全无衬线 · 蓝色标题"=>"Sans · Blue",
+            "衬线标题 · 无衬线正文"=>"Serif title · Sans body",
+            "中文字体"=>"Chinese font",
+            "西文字体"=>"Latin font",
+            "跟随模板"=>"Use template",
+            "排版模板"=>"Style gallery",
+            "实时排版"=>"Live preview",
+            "定位到预览中的当前段落"=>"Reveal paragraph in preview",
+            "正在导出 PDF…"=>"Exporting PDF…",
+            "请先完成输入法选词，再导出 PDF"=>"Finish composing text before exporting",
+            "PDF 导出失败"=>"PDF export failed",
+            "选择模板将恢复该模板的中西文字体，保留字号。"=>"Selecting a style resets both body fonts and keeps the type size.",
+            "连续阅读，仅导出 PDF 时分页。"=>"Continuous preview. Pagination applies only to PDF export.",
+
+            "选择 Markdown 排版模板" => "Choose a Markdown style",
             "查看编译问题" => "Show build issues",
             "请先完成输入法选词，再保存文稿" => "Finish composing text before saving",
             "Esc 取消更改" => "Esc to discard changes",
@@ -66,8 +92,8 @@ impl Workspace {
             }
             "使用本机安装的 Typst 命令行程序。" => "Use a local Typst executable.",
             "停止编辑后等待 1–3600 秒。" => "Wait 1–3600 seconds after typing stops.",
-            "在编辑器与 PDF 之间双向跟随阅读位置。" => {
-                "Keep the editor and PDF preview in sync."
+            "在编辑器与预览之间双向跟随阅读位置。" => {
+                "Keep the editor and preview in sync."
             }
             "复制路径" => "Copy path",
             "关于 AuroraTex" => "About AuroraTex",
@@ -86,12 +112,8 @@ impl Workspace {
             "外观模式" => "Color mode",
             "工作区" => "Workspace",
             "强调色" => "Accent color",
-            "云母效果" => "Mica effect",
-            "标题栏和工具栏随强调色轻柔着色。" => {
-                "Tint the title bar and toolbar with the accent color."
-            }
-            "切换为手动编译" => "Switch to manual builds",
-            "切换为自动编译" => "Switch to automatic builds",
+            "自动编译已开启，点击切换为手动" => "Auto-build on · Switch to manual",
+            "手动编译，点击开启自动编译" => "Manual build · Enable auto-build",
             "编译引擎" => "LaTeX engine",
             "自动识别" => "Detect",
             "仅用于当前标签。自动识别优先读取主文件的引擎指令。" => {
@@ -113,13 +135,9 @@ impl Workspace {
             "跟随系统" => "System",
             "路径已复制" => "Path copied",
             "返回文稿" => "Back to document",
-            "适用于 Markdown 预览与导出的 PDF。" => {
-                "Used for Markdown preview and PDF export."
-            }
             "随 AuroraTex 安装，可离线排版。" => {
                 "Included with AuroraTex. Works offline."
             }
-            "预览与导出" => "Preview and export",
 
             "同步滚动" => "Sync scrolling",
             "显示行号" => "Line numbers",
@@ -151,7 +169,6 @@ impl Workspace {
             "导出 PDF" => "Export PDF",
             "设置  ⌘," => "Settings  ⌘,",
             "设置  Ctrl+," => "Settings  Ctrl+,",
-            "预览 · A4" => "Preview · A4",
             "上一页" => "Previous page",
             "下一页" => "Next page",
             "未命名" => "Untitled",
@@ -182,7 +199,6 @@ impl Workspace {
             "界面语言" => "Language",
             "主题颜色" => "Theme",
             "界面与编辑器" => "Interface and editor",
-            "Markdown 排版 · A4" => "Markdown typography · A4",
             "设置" => "Settings",
 
             "暖红" => "Red",
@@ -296,8 +312,6 @@ impl Workspace {
             "拖动调整宽度，双击恢复等分" => {
                 "Drag to resize, double-click to split evenly"
             }
-            "样张生成失败" => "Preview unavailable",
-            "正在排版样张…" => "Typesetting sample…",
             "排版引擎未找到该字体，已使用备用字体。" => {
                 "Font unavailable to the typesetter. Showing the fallback font."
             }
@@ -329,7 +343,6 @@ impl Workspace {
             "主文件" => "Main file",
             "系统 Typst" => "System Typst",
             "内置 Typst" => "Built-in Typst",
-            "内置 Markdown" => "Built-in Markdown",
             "子文件需要位于主文件目录或其下级目录中" => {
                 "The chapter must be inside the main file's directory."
             }

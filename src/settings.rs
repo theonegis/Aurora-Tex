@@ -45,6 +45,8 @@ pub struct Settings {
     pub delay: u16,
     pub ui: String,
     pub markdown: String,
+    pub markdown_latin: String,
+    pub markdown_template: crate::markdown::Template,
     pub markdown_size: u8,
     pub editor: String,
     pub ui_size: u8,
@@ -70,6 +72,8 @@ impl Default for Settings {
             delay: 30,
             ui: String::new(),
             markdown: String::new(),
+            markdown_latin: String::new(),
+            markdown_template: Default::default(),
             markdown_size: 11,
             editor: String::new(),
             ui_size: 14,
@@ -85,6 +89,10 @@ impl Settings {
         let mut s: Self = serde_json::from_slice(data).unwrap_or_default();
         // Existing installations selected dark mode via the ninth swatch.
         if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(data) {
+            // Older preferences had just one body font for both scripts.
+            if !map.contains_key("markdown_latin") && !crate::markdown::cjk_family(&s.markdown) {
+                s.markdown_latin = std::mem::take(&mut s.markdown);
+            }
             if map.contains_key("theme") && !map.contains_key("appearance") {
                 s.appearance = if s.theme == 8 {
                     Appearance::Dark
@@ -165,6 +173,8 @@ fn preferences() {
         editor: "Menlo".into(),
         theme: 8,
         markdown: "Songti SC".into(),
+        markdown_template: crate::markdown::Template::Azure,
+        markdown_latin: "Georgia".into(),
         markdown_size: 17,
         latex_auto: true,
         delay: 48,
@@ -174,7 +184,10 @@ fn preferences() {
     };
     assert_eq!(Settings::parse(&serde_json::to_vec(&s).unwrap()), s);
     assert!(Settings::parse(b"{}").mica);
-    assert!(!Settings::parse(br#"{"mica":false}"#).mica);
+    let mut manual = Settings::parse(br#"{"mica":false,"markdown":"Georgia"}"#);
+    assert_eq!(manual.markdown_latin, "Georgia");
+    manual.english = true;
+    assert!(!Settings::parse(&serde_json::to_vec(&manual).unwrap()).mica);
     assert_eq!(Settings::parse(b"{}").spaces, 2);
     assert_eq!(Settings::parse(b"{}").delay, 30);
     assert!(Settings::parse(b"{}").autosave);

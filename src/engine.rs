@@ -48,13 +48,12 @@ pub struct Output {
 
 #[cfg(test)]
 fn build(format: Format, source: String, path: Option<PathBuf>) -> Result<Output> {
-    compile(format, source, path, ("", 11), None)
+    compile(format, source, path, None)
 }
 pub fn compile(
     format: Format,
     source: String,
     path: Option<PathBuf>,
-    markdown: (&str, u8),
     preferred: Option<&str>,
 ) -> Result<Output> {
     let temp = tempfile::tempdir()?;
@@ -77,25 +76,12 @@ pub fn compile(
             preferred,
         );
     }
-    let mut offsets = vec![];
-    let text = if format == Format::Markdown {
-        crate::markdown::convert(&source, markdown.0, markdown.1, &mut offsets)
-    } else {
-        source
-    };
-    let (doc, mut warnings, source) = crate::typeset::typeset(text, root)?;
-    let anchors = crate::anchors::layout(&doc, &source, &offsets);
-    if format == Format::Markdown {
-        // Missing optional fallback families belong to the generated style, not the user's document.
-        warnings.retain(|i| {
-            !i.detail.contains("unknown font family")
-                || (!markdown.0.is_empty()
-                    && i.detail.to_lowercase().contains(&markdown.0.to_lowercase()))
-        });
-        for issue in &mut warnings {
-            issue.line = None;
-        }
-    }
+    anyhow::ensure!(
+        format == Format::Typst,
+        "Use Markdown export for .md documents"
+    );
+    let (doc, warnings, source) = crate::typeset::typeset(source, root)?;
+    let anchors = crate::anchors::layout(&doc, &source);
     let pdf = typst_pdf::pdf(&doc, &Default::default()).map_err(|e| anyhow!("{e:?}"))?;
     let mut pages = Vec::new();
     for page in &doc.pages {
@@ -494,7 +480,7 @@ Engine selection
 \end{document}";
         fs::write(&main, source).unwrap();
         for name in engines {
-            let single = compile(Format::Latex, source.into(), None, ("", 11), Some(name)).unwrap();
+            let single = compile(Format::Latex, source.into(), None, Some(name)).unwrap();
             assert_eq!(single.engine, name);
             assert_eq!(single.pages.len(), 1);
             let multi = project(&main, &[(main.clone(), source.into())], Some(name)).unwrap();
@@ -510,37 +496,7 @@ Engine selection
         assert!(out.pages[0].starts_with(b"\x89PNG"));
     }
     #[test]
-    fn markdown_typography() {
-        let render = |font: &str, size| {
-            compile(
-                Format::Markdown,
-                "AuroraTex".into(),
-                None,
-                (font, size),
-                None,
-            )
-            .unwrap()
-            .pages
-            .remove(0)
-        };
-        let original = render("Libertinus Serif", 11);
-        assert!(
-            original != render("New Computer Modern", 11),
-            "font selection"
-        );
-        assert!(original != render("Libertinus Serif", 20), "point size");
-    }
-    #[test]
     fn page_sizes() {
-        let md = compile(
-            Format::Markdown,
-            "# 标题".into(),
-            None,
-            ("Libertinus Serif", 16),
-            None,
-        )
-        .unwrap();
-        assert!((aspect(&md.pages[0]) - 297. / 210.).abs() < 0.003);
         let typ = build(
             Format::Typst,
             "#set page(width: 20cm,height: 10cm)\nWide".into(),
@@ -548,15 +504,12 @@ Engine selection
         )
         .unwrap();
         assert!(typ.anchors.iter().any(|a| a.line == 1));
-        assert!(md.anchors.iter().any(|a| a.line == 0));
+
         assert!((aspect(&typ.pages[0]) - 0.5).abs() < 0.003);
     }
     #[test]
     fn builtin() {
-        for f in [Format::Markdown, Format::Typst] {
-            check(f, f.info().2);
-        }
-        check(Format::Markdown,"# 标题\n\n1. **加粗** [链接](https://example.org)\n2. *斜体*\n\n|甲|乙|\n|---|---|\n|a|b|\n\n```\n#panic(\"x\")\n```\n\n\"] #panic(\"x\")");
+        check(Format::Typst, Format::Typst.info().2);
         assert!(build(Format::Typst, "#unknown()".into(), None).is_err());
     }
     #[test]
@@ -575,8 +528,16 @@ Engine selection
             (Format::Typst, "湖泊观测"),
             (Format::Latex, "湖泊观测"),
         ] {
-            let output = build(format, format.info().2.into(), None).unwrap();
-            fs::write(&pdf, output.pdf).unwrap();
+            let bytes = if format == Format::Markdown {
+                crate::markdown::pdf(
+                    format.info().2,
+                    &crate::markdown::Style::new(&Default::default(), &[]),
+                )
+                .unwrap()
+            } else {
+                build(format, format.info().2.into(), None).unwrap().pdf
+            };
+            fs::write(&pdf, bytes).unwrap();
             let text = Command::new(find("pdftotext").unwrap())
                 .arg(&pdf)
                 .arg("-")

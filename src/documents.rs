@@ -21,6 +21,8 @@ pub struct Document {
     pub saved: String,
     pub revision: u64,
     pub busy: bool,
+    pub exporting: bool,
+    pub flow: markdown::Flow,
     pub preview: Option<Arc<Output>>,
     pub page: usize,
     pub images: Vec<(Arc<Image>, f32)>,
@@ -57,6 +59,8 @@ impl Document {
             saved,
             revision: 0,
             busy: false,
+            exporting: false,
+            flow: Default::default(),
             preview: None,
             page: 0,
             images: vec![],
@@ -241,10 +245,13 @@ impl Workspace {
         if old.typst_cli != self.settings.typst_cli {
             self.refresh_format(Format::Typst, true, cx);
         }
-        if old.markdown != self.settings.markdown
-            || old.markdown_size != self.settings.markdown_size
-        {
-            self.refresh_format(Format::Markdown, true, cx);
+        if old.markdown_template != self.settings.markdown_template {
+            for d in std::iter::once(&mut self.active)
+                .chain(&mut self.others)
+                .filter(|d| d.format == Format::Markdown)
+            {
+                d.status = self.settings.markdown_template.name().into();
+            }
         }
         if old.latex_auto != self.settings.latex_auto || old.delay != self.settings.delay {
             self.refresh_format(Format::Latex, false, cx);
@@ -339,9 +346,9 @@ mod tests {
                 assert_eq!(app.documents().count(), 3);
                 assert_eq!(app.zoom, 120);
                 assert_eq!(app.editor.read(cx).cursor_position().line, 2);
-                assert_eq!(app.build_state().1, "编译成功");
-                assert!(app.preview.as_ref().unwrap().pdf.starts_with(b"%PDF"));
-                assert!(!app.images.is_empty());
+                assert_eq!(app.build_state().1, "实时排版");
+                assert!(app.preview.is_none() && app.images.is_empty());
+                assert_eq!(app.flow.anchors().len(), 2);
                 app.issues
                     .push(issues::Issue::warning(None, None, "Reference".into()));
                 assert_eq!(app.build_state().1, "编译警告");
@@ -419,8 +426,8 @@ mod integration {
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
                 assert_eq!(app.id, 3);
-                assert_eq!(app.build_state().1, "编译成功");
-                let md = app.preview.as_ref().unwrap().pdf.clone();
+                assert_eq!(app.build_state().1, "实时排版");
+                assert!(app.preview.is_none());
                 app.select_doc(1, w, cx);
                 assert_eq!(app.images.len(), 2);
                 app.handle(Command::Page(1), w, cx);
@@ -428,12 +435,13 @@ mod integration {
                 app.select_doc(2, w, cx);
                 assert_eq!(app.build_state().1, "编译警告");
                 assert_eq!(app.page, 0);
-                assert_ne!(app.preview.as_ref().unwrap().pdf, md);
+                assert!(app.preview.as_ref().unwrap().pdf.starts_with(b"%PDF"));
                 app.select_doc(1, w, cx);
                 assert_eq!(app.page, 1);
                 assert!(std::sync::Arc::ptr_eq(&second, &app.images[app.page].0));
                 app.select_doc(3, w, cx);
-                assert_eq!(app.preview.as_ref().unwrap().pdf, md);
+                assert!(app.preview.is_none() && app.images.is_empty());
+                assert_eq!(app.flow.anchors().len(), 1);
             })
         });
     }

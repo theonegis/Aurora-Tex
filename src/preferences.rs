@@ -340,14 +340,6 @@ impl Workspace {
                     .child(self.field("强调色", THEMES[s.theme].0).child(colors))
                     .child(self.divider())
                     .child(
-                        self.field("云母效果", "标题栏和工具栏随强调色轻柔着色。")
-                            .child(
-                                self.switch("mica", s.mica, Command::Mica, cx)
-                                    .debug_selector(|| "mica-switch".into()),
-                            ),
-                    )
-                    .child(self.divider())
-                    .child(
                         row()
                             .px_4()
                             .py_3()
@@ -372,8 +364,11 @@ impl Workspace {
         let (font, size, unit) = match f {
             Family::Ui => (&s.ui, s.ui_size, "px"),
             Family::Editor => (&s.editor, s.editor_size, "px"),
+            Family::Latin => (&s.markdown_latin, s.markdown_size, "pt"),
             Family::Markdown => (&s.markdown, s.markdown_size, "pt"),
         };
+        let md = matches!(f, Family::Markdown | Family::Latin);
+        let default_label = if md { "跟随模板" } else { "默认字体" };
         let id = f as usize;
         let open = self.font_list == Some(f);
         let dropdown = row()
@@ -390,7 +385,7 @@ impl Workspace {
             .cursor_pointer()
             .on_click(cx.listener(move |app, _, w, cx| app.handle(Command::FontList(f), w, cx)))
             .child(div().flex_1().truncate().child(if font.is_empty() {
-                self.tr("默认字体").to_owned()
+                self.tr(default_label).to_owned()
             } else {
                 font.clone()
             }))
@@ -403,17 +398,29 @@ impl Workspace {
                 16.,
                 self.icon_ink(),
             ));
-        let mut block = self
-            .block()
-            .p_4()
-            .gap_2()
-            .child(row().gap_3().child(dropdown).child(self.stepper(
-                "font-size",
-                format!("{size} {unit}"),
-                Command::Size(f, -1),
-                Command::Size(f, 1),
-                cx,
-            )));
+        let mut block = self.block().p_4().gap_2().child(
+            row()
+                .gap_3()
+                .when(md, |v| {
+                    v.child(div().w(px(104.)).text_size(px(13.)).child(self.tr(
+                        if f == Family::Latin {
+                            "西文字体"
+                        } else {
+                            "中文字体"
+                        },
+                    )))
+                })
+                .child(dropdown)
+                .when(f != Family::Latin, |v| {
+                    v.child(self.stepper(
+                        "font-size",
+                        format!("{size} {unit}"),
+                        Command::Size(f, -1),
+                        Command::Size(f, 1),
+                        cx,
+                    ))
+                }),
+        );
         if open {
             let mut list = div()
                 .id(("fonts", id))
@@ -439,7 +446,7 @@ impl Workspace {
                             })
                             .hover(move |v| v.bg(Rgba { a: 0.12, ..accent }))
                             .child(if i == 0 {
-                                self.tr("默认字体").to_owned()
+                                self.tr(default_label).to_owned()
                             } else {
                                 name.clone()
                             })
@@ -450,40 +457,8 @@ impl Workspace {
             }
             block = block.child(list);
         }
-        if f == Family::Markdown {
-            let mut page = column()
-                .debug_selector(|| "markdown-specimen".into())
-                .flex_shrink_0()
-                .gap_3()
-                .rounded_md()
-                .border_1()
-                .border_color(self.line())
-                .p_3()
-                .bg(rgb(0xffffff))
-                .text_color(rgb(0x445567));
-            if let Some((picture, height, missing)) = &self.sample.image {
-                page = page.child(
-                    img(picture.clone())
-                        .debug_selector(|| "specimen-image".into())
-                        .w(px(576.))
-                        .h(px(*height))
-                        .flex_shrink_0(),
-                );
-                if *missing {
-                    page = page.child(
-                        div()
-                            .text_sm()
-                            .child(self.tr("排版引擎未找到该字体，已使用备用字体。")),
-                    );
-                }
-            } else {
-                page = page.child(self.tr(if self.sample.failed {
-                    "样张生成失败"
-                } else {
-                    "正在排版样张…"
-                }));
-            }
-            return block.child(page);
+        if md {
+            return block;
         }
         let sample = if f == Family::Ui {
             "AuroraTex   ·   Aa Bb Cc   0123456789"
@@ -525,7 +500,7 @@ impl Workspace {
             (
                 "sync",
                 "同步滚动",
-                "在编辑器与 PDF 之间双向跟随阅读位置。",
+                "在编辑器与预览之间双向跟随阅读位置。",
                 s.linked_scroll,
                 Command::LinkedScroll,
             ),
@@ -894,19 +869,7 @@ impl Workspace {
         let page = match self.category {
             Category::Appearance => self.appearance_page(cx),
             Category::Editor => self.editor_page(cx),
-            Category::Markdown => column()
-                .gap_5()
-                .flex_shrink_0()
-                .child(self.section("正文排版", self.font_row(Family::Markdown, cx)))
-                .child(
-                    self.section(
-                        "预览与导出",
-                        self.block().child(
-                            self.field("纸张尺寸", "适用于 Markdown 预览与导出的 PDF。")
-                                .child(self.tag("A4   210 × 297 mm".into())),
-                        ),
-                    ),
-                ),
+            Category::Markdown => self.markdown_page(cx),
             Category::Typst => self.typst_page(cx),
             Category::Latex => self.latex_page(cx),
             Category::About => self.about_page(cx),
@@ -989,12 +952,6 @@ mod tests {
             nav.right() <= detail.left() && detail.right() <= px(940.),
             "{nav:?} {detail:?}"
         );
-        let mica = cx.debug_bounds("mica-switch").unwrap();
-        cx.simulate_click(mica.center(), Default::default());
-        cx.update(|_, cx| {
-            let app = view.read(cx);
-            assert_ne!(app.settings.mica, app.draft.mica);
-        });
         let dark = cx.debug_bounds("mode-1").unwrap();
         assert!(
             dark.size.width > px(120.) && dark.size.height > px(72.),
@@ -1020,8 +977,17 @@ mod tests {
             if page == Category::Markdown {
                 cx.run_until_parked();
                 let frame = cx.debug_bounds("markdown-specimen").unwrap();
-                let sample = cx.debug_bounds("specimen-image").unwrap();
-                assert_eq!(sample.size.width, px(576.));
+                let sample = cx.debug_bounds("specimen-text").unwrap();
+                let card = cx.debug_bounds("md-style-1").unwrap();
+                assert!(card.size.width > px(150.));
+                cx.simulate_click(card.center(), Default::default());
+                cx.update(|_, cx| {
+                    let app = view.read(cx);
+                    assert_eq!(
+                        app.draft.markdown_template,
+                        crate::markdown::Template::Clear
+                    );
+                });
                 assert!(
                     sample.size.height > px(20.)
                         && sample.right() < frame.right()
@@ -1069,45 +1035,119 @@ mod tests {
     }
 }
 
-#[derive(Default)]
-pub struct Sample {
-    key: Option<(String, u8)>,
-    task: Option<Task<()>>,
-    image: Option<(Arc<Image>, f32, bool)>,
-    failed: bool,
-}
 impl Workspace {
-    pub fn update_sample(&mut self, cx: &mut Context<Self>) {
-        if !self.preferences || self.category != Category::Markdown {
-            return;
-        }
-        let key = (self.draft.markdown.clone(), self.draft.markdown_size);
-        if self.sample.key.as_ref() == Some(&key) {
-            return;
-        }
-        self.sample = Sample {
-            key: Some(key.clone()),
-            ..Default::default()
-        };
-        let render = cx
-            .background_executor()
-            .spawn(async move { markdown::specimen(&key.0, key.1) });
-        self.sample.task = Some(cx.spawn(async move |this, cx| {
-            let result = render.await;
-            let _ = this.update(cx, |app, cx| {
-                match result {
-                    Ok((png, missing)) => {
-                        let height = engine::aspect(&png) * 576.;
-                        app.sample.image = Some((
-                            Arc::new(Image::from_bytes(ImageFormat::Png, png)),
-                            height,
-                            missing,
-                        ));
-                    }
-                    Err(_) => app.sample.failed = true,
-                }
-                cx.notify();
-            });
-        }));
+    fn markdown_page(&self, cx: &Context<Self>) -> Div {
+        let s = &self.draft;
+        let accent = s.header_accent();
+        let gallery = column()
+            .gap_2()
+            .children(
+                markdown::Template::ALL
+                    .chunks(3)
+                    .enumerate()
+                    .map(|(r, group)| {
+                        row()
+                            .gap_2()
+                            .children(group.iter().enumerate().map(|(c, &t)| {
+                                let i = r * 3 + c;
+                                let selected = t == s.markdown_template;
+
+                                column()
+                                    .id(("style-card", i))
+                                    .debug_selector(move || format!("md-style-{i}").into())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .rounded(px(9.))
+                                    .border_1()
+                                    .overflow_hidden()
+                                    .bg(if selected {
+                                        self.tint()
+                                    } else {
+                                        self.surface()
+                                    })
+                                    .border_color(if selected { accent } else { self.line() })
+                                    .cursor_pointer()
+                                    .hover(move |v| v.border_color(accent))
+                                    .child(
+                                        row()
+                                            .justify_center()
+                                            .bg(rgb(0xffffff))
+                                            .h(px(86.))
+                                            .overflow_hidden()
+                                            .child(
+                                                img(t.thumbnail())
+                                                    .object_fit(ObjectFit::Contain)
+                                                    .size_full(),
+                                            ),
+                                    )
+                                    .child(
+                                        row()
+                                            .px_3()
+                                            .pt_1()
+                                            .text_size(px(13.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(self.tr(t.name()))
+                                            .child(spacer())
+                                            .when(selected, |v| {
+                                                v.child(glyph(
+                                                    "phosphor-regular/check",
+                                                    16.,
+                                                    accent,
+                                                ))
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .px_3()
+                                            .pb_2()
+                                            .text_size(px(12.))
+                                            .text_color(self.muted_ink())
+                                            .truncate()
+                                            .child(self.tr(t.description())),
+                                    )
+                                    .on_click(cx.listener(move |app, _, w, cx| {
+                                        app.handle(Command::MarkdownTemplate(t), w, cx)
+                                    }))
+                            }))
+                    }),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(self.muted_ink())
+                    .child(self.tr("选择模板将恢复该模板的中西文字体，保留字号。")),
+            );
+        let style = markdown::Style::new(s, &self.fonts);
+        column()
+            .gap_4()
+            .flex_shrink_0()
+            .child(self.section("排版模板", gallery))
+            .child(
+                column()
+                    .debug_selector(|| "markdown-specimen".into())
+                    .flex_shrink_0()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(self.line())
+                    .px_5()
+                    .py_3()
+                    .bg(rgb(0xffffff))
+                    .child(markdown::Flow::specimen(&style)),
+            )
+            .child(
+                self.section(
+                    "正文排版",
+                    column()
+                        .gap_2()
+                        .child(self.font_row(Family::Markdown, cx))
+                        .child(self.font_row(Family::Latin, cx)),
+                ),
+            )
+            .child(
+                self.block().child(
+                    self.field("纸张尺寸", "连续阅读，仅导出 PDF 时分页。")
+                        .child(self.tag("A4   210 × 297 mm".into())),
+                ),
+            )
     }
 }
