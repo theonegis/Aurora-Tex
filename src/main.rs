@@ -1,7 +1,11 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod engine;
+mod icons;
+mod latex_build;
 mod markdown;
+use std::time::Duration;
 mod settings;
+mod typeset;
 mod view;
 use engine::{Format, Output};
 use gpui::*;
@@ -30,6 +34,12 @@ fn write_atomic(path: &Path, data: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Family {
+    Ui,
+    Editor,
+    Markdown,
+}
 #[derive(Clone, Copy)]
 enum Command {
     New(Format),
@@ -39,12 +49,15 @@ enum Command {
     Export,
     Preferences,
     Theme(usize),
-    Size(bool, i8),
-    FontList(bool),
-    Font(bool, usize),
+    Size(Family, i8),
+    FontList(Family),
+    Font(Family, usize),
     Page(i32),
     Zoom(i32),
     NewMenu,
+    Mode(bool),
+    Delay,
+    Clean,
 }
 struct Workspace {
     editor: Entity<InputState>,
@@ -54,7 +67,7 @@ struct Workspace {
     saved: String,
     settings: Settings,
     fonts: Vec<String>,
-    font_list: Option<bool>,
+    font_list: Option<Family>,
     preferences: bool,
     new_menu: bool,
     revision: u64,
@@ -62,9 +75,14 @@ struct Workspace {
     preview: Option<Output>,
     page: usize,
     image: Option<Arc<Image>>,
+    aspect: f32,
+    paper_scroll: ScrollHandle,
     zoom: i32,
     status: String,
-    engines: String,
+    distributions: Vec<(PathBuf, PathBuf, Vec<&'static str>)>,
+    delay_input: Entity<InputState>,
+    timer: Option<Task<()>>,
+    queued: bool,
 }
 impl Workspace {
     fn input(
@@ -82,6 +100,7 @@ impl Workspace {
         let sub = cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.invalidate();
+                this.schedule(cx);
                 cx.notify();
             }
         });
@@ -97,7 +116,12 @@ impl Workspace {
         let format = Format::Markdown;
         let saved = format.info().2.to_string();
         let (editor, subscription) = Self::input(window, cx, saved.clone());
-        let engines = engine::installed().join(" · ");
+        let distributions = engine::distributions();
+        let delay_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(settings.delay.to_string())
+                .validate(|text, _| text.len() <= 4 && text.bytes().all(|b| b.is_ascii_digit()))
+        });
         let mut app = Self {
             editor,
             subscription,
@@ -114,9 +138,14 @@ impl Workspace {
             preview: None,
             page: 0,
             image: None,
+            aspect: 1.,
+            paper_scroll: ScrollHandle::new(),
             zoom: 100,
             status: String::new(),
-            engines,
+            distributions,
+            delay_input,
+            timer: None,
+            queued: false,
         };
         if let Some(path) = std::env::args_os()
             .skip(1)
@@ -132,11 +161,36 @@ impl Workspace {
         app.editor.read(cx).focus_handle(cx).focus(window);
         app
     }
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        self.timer = None;
+        self.queued = false;
+        let delay = match self.format {
+            Format::Latex if !self.settings.latex_auto => {
+                self.status = "手动编译 · 按编译按钮更新预览".into();
+                return;
+            }
+            Format::Latex => Duration::from_secs(self.settings.delay.into()),
+            _ => Duration::from_millis(400),
+        };
+        self.status = if self.format == Format::Latex {
+            format!("停止编辑 {} 秒后自动编译", self.settings.delay)
+        } else {
+            "等待实时预览…".into()
+        };
+        let timer = cx.background_executor().timer(delay);
+        self.timer = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let _ = this.update(cx, |app, cx| {
+                app.build(cx);
+                cx.notify();
+            });
+        }));
+    }
     fn invalidate(&mut self) {
+        self.timer = None;
+        self.queued = false;
         self.revision += 1;
         self.preview = None;
-        self.image = None;
-        self.status = "内容已更新，请重新编译".into();
     }
     fn dirty(&self, cx: &App) -> bool {
         self.editor.read(cx).value().as_str() != self.saved
@@ -160,13 +214,18 @@ impl Workspace {
     ) {
         self.invalidate();
         self.preferences = false;
+        self.image = None;
         self.page = 0;
+        self.paper_scroll.set_offset(Point::default());
         self.path = path;
         self.format = format;
         self.saved = text;
         (self.editor, self.subscription) = Self::input(w, cx, self.saved.clone());
         self.editor.read(cx).focus_handle(cx).focus(w);
         self.status = "已就绪".into();
+        if format != Format::Latex {
+            self.build(cx);
+        }
     }
     fn open(
         &mut self,
@@ -181,7 +240,7 @@ impl Workspace {
         self.load(Some(path), format, text, w, cx);
         Ok(())
     }
-    fn save(&mut self, as_new: bool, cx: &App) -> anyhow::Result<()> {
+    fn save(&mut self, as_new: bool, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let (name, ext, _) = self.format.info();
         let path = if as_new { None } else { self.path.clone() };
         let Some(mut path) = path.or_else(|| {
@@ -202,12 +261,16 @@ impl Workspace {
         );
         let text = self.editor.read(cx).value().to_string();
         write_atomic(&path, text.as_bytes())?;
-        if self.path.as_ref() != Some(&path) {
+        let changed = self.path.as_ref() != Some(&path);
+        if changed {
             self.invalidate();
         }
         self.path = Some(path);
         self.saved = text;
         self.status = "已保存".into();
+        if changed {
+            self.schedule(cx);
+        }
         Ok(())
     }
     fn show_page(&mut self) {
@@ -215,10 +278,15 @@ impl Workspace {
             .preview
             .as_ref()
             .and_then(|o| o.pages.get(self.page))
-            .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png.clone())));
+            .map(|png| {
+                self.aspect = engine::aspect(png);
+                Arc::new(Image::from_bytes(ImageFormat::Png, png.clone()))
+            });
     }
     fn build(&mut self, cx: &mut Context<Self>) {
+        self.timer = None;
         if self.busy {
+            self.queued = true;
             return;
         }
         self.busy = true;
@@ -229,9 +297,11 @@ impl Workspace {
             self.path.clone(),
             self.editor.read(cx).value().to_string(),
         );
+        let font = self.settings.markdown.clone();
+        let size = self.settings.markdown_size;
         let task = cx
             .background_executor()
-            .spawn(async move { engine::build(format, source, path) });
+            .spawn(async move { engine::compile(format, source, path, (&font, size)) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |app, cx| {
@@ -255,6 +325,9 @@ impl Workspace {
                         }
                     }
                 }
+                if std::mem::take(&mut app.queued) {
+                    app.build(cx);
+                }
                 cx.notify();
             });
         })
@@ -270,6 +343,36 @@ impl Workspace {
         use Command::*;
         self.new_menu = matches!(cmd, NewMenu) && !self.new_menu;
         match cmd {
+            Mode(auto) => {
+                self.settings.latex_auto = auto;
+                self.schedule(cx);
+                self.settings.save()?;
+            }
+            Delay => {
+                let value = self.delay_input.read(cx).value();
+                let delay = value
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|v| (1..=3600).contains(v))
+                    .ok_or_else(|| anyhow::anyhow!("请输入 1 到 3600 秒"))?;
+                self.settings.delay = delay;
+                self.settings.save()?;
+                if self.format == Format::Latex && self.settings.latex_auto && self.timer.is_some()
+                {
+                    self.schedule(cx);
+                }
+                self.status = format!("自动编译延迟已设为 {delay} 秒");
+            }
+            Clean => {
+                anyhow::ensure!(!self.busy, "请等待排版结束");
+                self.timer = None;
+                self.queued = false;
+                let path = self
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("未保存的文稿使用系统临时目录"))?;
+                self.status = latex_build::clean(path)?.into();
+            }
             NewMenu => self.preferences = false,
             New(f) => {
                 if self.confirm(cx) {
@@ -322,6 +425,9 @@ impl Workspace {
             }
             Preferences => {
                 self.preferences = !self.preferences;
+                if self.preferences {
+                    self.distributions = engine::distributions();
+                }
                 self.font_list = None;
             }
             FontList(ui) => {
@@ -337,6 +443,7 @@ impl Workspace {
                         .page
                         .saturating_add_signed(d as isize)
                         .min(out.pages.len().saturating_sub(1));
+                    self.paper_scroll.set_offset(Point::default());
                     self.show_page();
                 }
             }
@@ -349,17 +456,32 @@ impl Workspace {
                         s.apply(cx);
                     }
                     Font(ui, i) => {
-                        let target = if ui { &mut s.ui } else { &mut s.editor };
+                        let target = match ui {
+                            Family::Ui => &mut s.ui,
+                            Family::Editor => &mut s.editor,
+                            Family::Markdown => &mut s.markdown,
+                        };
                         *target = self.fonts[i].clone();
                         self.font_list = None;
                     }
-                    Size(true, d) => s.ui_size = s.ui_size.saturating_add_signed(d).clamp(12, 18),
-                    Size(false, d) => {
+                    Size(Family::Ui, d) => {
+                        s.ui_size = s.ui_size.saturating_add_signed(d).clamp(12, 18)
+                    }
+                    Size(Family::Editor, d) => {
                         s.editor_size = s.editor_size.saturating_add_signed(d).clamp(11, 32)
+                    }
+                    Size(Family::Markdown, d) => {
+                        s.markdown_size = s.markdown_size.saturating_add_signed(d).clamp(8, 40)
                     }
                     _ => unreachable!(),
                 }
                 s.save()?;
+                if self.format == Format::Markdown
+                    && matches!(cmd, Size(Family::Markdown, _) | Font(Family::Markdown, _))
+                {
+                    self.invalidate();
+                    self.schedule(cx);
+                }
             }
         }
         Ok(())
@@ -367,44 +489,42 @@ impl Workspace {
 }
 
 fn main() {
-    Application::new()
-        .with_assets(gpui_component_assets::Assets)
-        .run(|cx| {
-            gpui_component::init(cx);
-            let modifier = if cfg!(target_os = "macos") {
-                "cmd"
-            } else {
-                "ctrl"
-            };
-            cx.bind_keys([
-                KeyBinding::new(&format!("{modifier}-s"), Save, None),
-                KeyBinding::new(&format!("{modifier}-shift-s"), SaveAs, None),
-                KeyBinding::new(&format!("{modifier}-o"), Open, None),
-                KeyBinding::new(&format!("{modifier}-enter"), Build, None),
-                KeyBinding::new(&format!("{modifier}-,"), Preferences, None),
-            ]);
-            let bounds = Bounds::centered(None, size(px(1260.), px(820.)), cx);
-            cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(940.), px(580.))),
-                    app_id: Some("aurora-tex".into()),
-                    ..Default::default()
-                },
-                |w, cx| {
-                    w.set_window_title("AuroraTex");
-                    let view = cx.new(|cx| Workspace::new(w, cx));
-                    let weak = view.downgrade();
-                    w.on_window_should_close(cx, move |_, cx| {
-                        weak.upgrade().is_none_or(|v| v.read(cx).confirm(cx))
-                    });
-                    cx.new(|cx| Root::new(view, w, cx))
-                },
-            )
-            .expect("打开 AuroraTex 窗口失败");
-            cx.on_window_closed(|cx| cx.quit()).detach();
-            cx.activate(true);
-        });
+    Application::new().with_assets(icons::Assets).run(|cx| {
+        gpui_component::init(cx);
+        let modifier = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        cx.bind_keys([
+            KeyBinding::new(&format!("{modifier}-s"), Save, None),
+            KeyBinding::new(&format!("{modifier}-shift-s"), SaveAs, None),
+            KeyBinding::new(&format!("{modifier}-o"), Open, None),
+            KeyBinding::new(&format!("{modifier}-enter"), Build, None),
+            KeyBinding::new(&format!("{modifier}-,"), Preferences, None),
+        ]);
+        let bounds = Bounds::centered(None, size(px(1260.), px(820.)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(940.), px(580.))),
+                app_id: Some("aurora-tex".into()),
+                ..Default::default()
+            },
+            |w, cx| {
+                w.set_window_title("AuroraTex");
+                let view = cx.new(|cx| Workspace::new(w, cx));
+                let weak = view.downgrade();
+                w.on_window_should_close(cx, move |_, cx| {
+                    weak.upgrade().is_none_or(|v| v.read(cx).confirm(cx))
+                });
+                cx.new(|cx| Root::new(view, w, cx))
+            },
+        )
+        .expect("打开 AuroraTex 窗口失败");
+        cx.on_window_closed(|cx| cx.quit()).detach();
+        cx.activate(true);
+    });
 }
 
 #[cfg(test)]
@@ -444,11 +564,19 @@ mod tests {
             Root::new(view, w, cx)
         });
         let view = workspace.unwrap();
+        let pane = cx.debug_bounds("paper-scroll").unwrap();
+        let page = cx.debug_bounds("page-box").unwrap();
+        let raster = cx.debug_bounds("page-image").unwrap();
+        assert_eq!(pane.origin.y, page.origin.y);
+        assert_eq!(page, raster);
+        assert!(
+            (f32::from(page.size.height) / f32::from(page.size.width) - 297. / 210.).abs() < 0.005
+        );
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
                 assert!(app.image.is_some(), "{}", app.status);
                 app.handle(Command::Preferences, w, cx);
-                app.handle(Command::FontList(true), w, cx);
+                app.handle(Command::FontList(super::Family::Ui), w, cx);
             })
         });
         cx.run_until_parked();
@@ -459,6 +587,64 @@ mod tests {
                 assert!(app.preview.is_none());
             })
         });
+    }
+
+    #[gpui::test]
+    fn debounce_and_mode_switch(cx: &mut TestAppContext) {
+        use super::{Duration, Format, Root, Workspace};
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let v = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(v.clone());
+            Root::new(v, w, cx)
+        });
+        let view = view.unwrap();
+        let advance = |cx: &mut gpui::VisualTestContext, ms| {
+            cx.run_until_parked();
+            cx.cx
+                .background_executor
+                .advance_clock(Duration::from_millis(ms));
+            cx.run_until_parked();
+        };
+        let edit = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|w, cx| {
+                let input = view.read(cx).editor.clone();
+                input.update(cx, |input, cx| {
+                    input.replace_text_in_range(None, "新", w, cx)
+                });
+            });
+        };
+        edit(cx);
+        advance(cx, 300);
+        edit(cx);
+        advance(cx, 399);
+        cx.update(|_, cx| assert!(view.read(cx).preview.is_none()));
+        advance(cx, 1);
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                assert!(app.preview.is_some(), "{}", app.status);
+                app.load(None, Format::Latex, String::new(), w, cx);
+                app.settings.latex_auto = true;
+                app.settings.delay = 30;
+                // Simulate a running job so the timer queues instead of spawning TeX.
+                app.busy = true;
+            })
+        });
+        edit(cx);
+        advance(cx, 29999);
+        cx.update(|_, cx| assert!(!view.read(cx).queued));
+        advance(cx, 1);
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                assert!(app.queued);
+                app.settings.latex_auto = false;
+                app.schedule(cx);
+            })
+        });
+        edit(cx);
+        advance(cx, 31000);
+        cx.update(|_, cx| assert!(!view.read(cx).queued));
     }
 
     #[test]

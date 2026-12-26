@@ -20,11 +20,17 @@ fn literal(text: &str) -> String {
     out
 }
 
-pub fn convert(input: &str) -> String {
-    let mut out = String::from(
-        r#"#set text(lang: "zh", font: ("Libertinus Serif", "Noto Serif CJK SC", "Songti SC", "Microsoft YaHei", "Noto Sans CJK SC"))
+pub fn convert(input: &str, font: &str, size: u8) -> String {
+    let preferred = if font.is_empty() {
+        String::new()
+    } else {
+        format!("{}, ", literal(font))
+    };
+    let mut out = format!(
+        r#"#set page(paper: "a4")
+#set text(size: {size}pt, lang: "zh", font: ({preferred}"Libertinus Serif", "Noto Serif CJK SC", "Songti SC", "Microsoft YaHei", "Noto Sans CJK SC"))
 #set par(leading: 0.8em)
-"#,
+"#
     );
     let mut code = None::<String>;
     let mut links = Vec::new();

@@ -4,7 +4,11 @@
 
 ## 开始写作
 
-选择「新建」即可从三种中文示例开始，也可以直接打开 UTF-8 文稿。点击「编译预览」排版当前编辑内容，切换页码或调整缩放比例，确认后选择「导出 PDF」。修改内容后需重新编译，以确保导出的 PDF 与编辑区一致。
+点击工具栏的「＋」从中文示例开始，也可以直接打开 UTF-8 文稿。鼠标悬停在图标上可查看操作名称和快捷键。
+
+- Markdown、Typst 在打开或新建时自动排版，停笔 400 毫秒后更新预览。编辑过程中保留上次的页面，最新排版完成后可导出 PDF。
+- LaTeX 默认手动编译。选择工具栏中的「自动」，每次修改后重新计时。默认停笔 30 秒后编译，可在「设置 → LaTeX 发行版」输入 1–3600 秒并点击「应用」。随时点击三角形按钮即可立即编译。
+- Markdown 使用 A4 纸张。Typst 和 LaTeX 按文稿设置逐页显示纸张大小与方向。例如 Typst 可写 `#set page(paper: "a5", flipped: true)`，LaTeX 可在导言区写 `\usepackage[a5paper,landscape]{geometry}`。
 
 | 文稿 | 排版方式 | 示例 |
 | --- | --- | --- |
@@ -14,12 +18,12 @@
 
 Markdown 和 Typst 可以离线使用，无需另装 Typst、Pandoc 或 TeX。当前 Markdown 预览显示图片的替代文字，HTML 按文本显示。Typst 项目以当前文稿目录为根目录，建议先保存再引用本地资源。
 
-LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。排版连续运行两遍，关闭 shell escape，临时目录随任务结束清理。安装 Poppler 的 `pdftocairo` 或 `pdftoppm` 可在窗口内预览 LaTeX，缺少预览工具时仍可导出 PDF。请只编译可信来源的文稿。
+LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开设置可以查看检测到的安装目录、程序路径与可用引擎。排版连续运行两遍，关闭 shell escape。已保存的文稿将临时文件放入文稿同级的 `build/auroratex-文件名.tex/`，工具栏的垃圾桶按钮只清理当前文稿的编译文件，保留其他内容。未保存的文稿使用系统临时目录。安装 Poppler 的 `pdftocairo` 或 `pdftoppm` 可在窗口内预览 LaTeX，缺少预览工具时仍可导出 PDF。请只编译可信来源的文稿。
 
 ## 中文与外观
 
 - 编辑器通过 GPUI 原生输入接口处理预编辑、候选词上屏和取消输入。Linux 使用 Wayland text-input-v3 或 X11 XIM，需要桌面环境和输入法配合。建议安装 Noto Sans CJK SC 和 Noto Serif CJK SC。
-- 在「设置」中分别选择界面和编辑器的字体与字号。排版字体由文稿控制。设置保存在系统配置目录的 `AuroraTex/preferences.json`。
+- 在「设置」中分别选择界面和编辑器的字体与字号。在「Markdown 排版」中单独选择预览和 PDF 的正文字体与字号（8–40 pt）。Typst、LaTeX 的排版字体由文稿控制。设置保存在系统配置目录的 `AuroraTex/preferences.json`。
 - 沿用 AuroraPDF 的九种主题色，默认极光青，选择「墨」切换至深色界面。
 
 | 操作 | Linux / Windows | macOS |

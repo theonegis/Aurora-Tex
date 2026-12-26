@@ -19,7 +19,11 @@ pub const THEMES: [(&str, u32); 9] = [
 #[serde(default)]
 pub struct Settings {
     pub theme: usize,
+    pub latex_auto: bool,
+    pub delay: u16,
     pub ui: String,
+    pub markdown: String,
+    pub markdown_size: u8,
     pub editor: String,
     pub ui_size: u8,
     pub editor_size: u8,
@@ -28,7 +32,11 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: 4,
+            latex_auto: false,
+            delay: 30,
             ui: String::new(),
+            markdown: String::new(),
+            markdown_size: 11,
             editor: String::new(),
             ui_size: 14,
             editor_size: 16,
@@ -44,6 +52,8 @@ impl Settings {
         if s.theme >= THEMES.len() {
             s.theme = 4;
         }
+        s.delay = s.delay.clamp(1, 3600);
+        s.markdown_size = s.markdown_size.clamp(8, 40);
         s.ui_size = s.ui_size.clamp(12, 18);
         s.editor_size = s.editor_size.clamp(11, 32);
         s
@@ -91,8 +101,13 @@ fn preferences() {
         ui: "苹方".into(),
         editor: "Menlo".into(),
         theme: 8,
+        markdown: "Songti SC".into(),
+        markdown_size: 17,
+        latex_auto: true,
+        delay: 48,
         ..Default::default()
     };
     assert_eq!(Settings::parse(&serde_json::to_vec(&s).unwrap()), s);
+    assert_eq!(Settings::parse(b"{}").delay, 30);
     assert_eq!(Settings::parse(br#"{"theme":999,"ui_size":2}"#).ui_size, 12);
 }

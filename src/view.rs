@@ -26,7 +26,10 @@ impl Workspace {
             .id(id)
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(px(7.))
+            .border_1()
+            .border_color(self.line())
+            .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
             .whitespace_nowrap()
             .when(active, |b| {
@@ -40,31 +43,162 @@ impl Workspace {
             .child(label.into())
             .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
     }
+    fn line(&self) -> Rgba {
+        rgb(if self.settings.dark() {
+            0x414552
+        } else {
+            0xd9e2e8
+        })
+    }
+    fn icon(
+        &self,
+        path: &'static str,
+        tip: &'static str,
+        cmd: Command,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let accent = self.settings.accent();
+        let disabled = match cmd {
+            Command::Export => self.preview.is_none(),
+            Command::Clean => self.busy || self.path.is_none(),
+            _ => false,
+        };
+        let active = match cmd {
+            Command::Preferences => self.preferences,
+            Command::NewMenu => self.new_menu,
+            Command::Build => true,
+            _ => false,
+        };
+        row()
+            .id(path)
+            .size(px(34.))
+            .rounded(px(9.))
+            .justify_center()
+            .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
+            .when(active, |b| {
+                b.bg(Rgba { a: 0.14, ..accent }).text_color(accent)
+            })
+            .when(disabled, |b| b.opacity(0.36))
+            .when(!disabled, |b| {
+                b.cursor_pointer()
+                    .hover(move |b| b.bg(Rgba { a: 0.20, ..accent }).text_color(accent))
+                    .active(move |b| b.bg(Rgba { a: 0.28, ..accent }))
+                    .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
+            })
+            .child(svg().size(px(20.)).path(path))
+    }
+    fn card(&self, label: &'static str) -> Div {
+        let color = rgb(if self.settings.dark() {
+            0x22232c
+        } else {
+            0xffffff
+        });
+        column()
+            .flex_shrink_0()
+            .p(px(14.))
+            .gap(px(10.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(self.line())
+            .bg(color.blend(Rgba {
+                a: 0.045,
+                ..self.settings.accent()
+            }))
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(self.settings.accent())
+                    .child(label),
+            )
+    }
+    fn font_row(&self, f: Family, cx: &Context<Self>) -> Div {
+        let s = &self.settings;
+        let (label, font, size, unit) = match f {
+            Family::Ui => ("界面", &s.ui, s.ui_size, "px"),
+            Family::Editor => ("编辑器", &s.editor, s.editor_size, "px"),
+            Family::Markdown => ("正文", &s.markdown, s.markdown_size, "pt"),
+        };
+        let id = f as usize;
+        let open = self.font_list == Some(f);
+        let dropdown = row()
+            .id(("family", id))
+            .flex_1()
+            .min_w_0()
+            .justify_between()
+            .px_3()
+            .py_1()
+            .border_1()
+            .rounded(px(9.))
+            .border_color(if open { s.accent() } else { self.line() })
+            .bg(rgb(if s.dark() { 0x22232c } else { 0xffffff }))
+            .cursor_pointer()
+            .on_click(cx.listener(move |app, _, w, cx| app.handle(Command::FontList(f), w, cx)))
+            .child(div().flex_1().truncate().child(if font.is_empty() {
+                "默认字体".to_owned()
+            } else {
+                font.clone()
+            }))
+            .child(svg().size_4().path(if open {
+                "icons/chevron-up.svg"
+            } else {
+                "icons/chevron-down.svg"
+            }));
+        let mut block = column().flex_shrink_0().gap_1().child(
+            row()
+                .child(div().w(px(60.)).child(label))
+                .child(dropdown)
+                .child(self.button(("smaller", id), "−", Command::Size(f, -1), false, cx))
+                .child(format!("{size} {unit}"))
+                .child(self.button(("larger", id), "+", Command::Size(f, 1), false, cx)),
+        );
+        if open {
+            let mut list = div()
+                .id(("fonts", id))
+                .h(px(186.))
+                .overflow_y_scroll()
+                .bg(rgb(if s.dark() { 0x22232c } else { 0xffffff }))
+                .border_1()
+                .border_color(self.line())
+                .rounded(px(9.))
+                .p_1();
+            for (i, name) in self.fonts.iter().enumerate() {
+                let accent = s.accent();
+                list =
+                    list.child(
+                        row()
+                            .id(("font", i))
+                            .cursor_pointer()
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .when(font == name, |v| {
+                                v.text_color(accent).font_weight(FontWeight::BOLD)
+                            })
+                            .hover(move |v| v.bg(Rgba { a: 0.12, ..accent }))
+                            .child(if i == 0 {
+                                "默认字体".to_owned()
+                            } else {
+                                name.clone()
+                            })
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.handle(Command::Font(f, i), w, cx)
+                            })),
+                    );
+            }
+            block = block.child(list);
+        }
+        block
+    }
     fn settings_panel(&self, cx: &Context<Self>) -> Div {
         let s = &self.settings;
-        let mut panel = column()
-            .size_full()
-            .gap_4()
-            .p_5()
-            .child(
-                row()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .text_lg()
-                            .child("外观与字体"),
-                    )
-                    .child(spacer())
-                    .child(self.button("done", "完成", Command::Preferences, true, cx)),
-            )
-            .child("主题色");
         let mut colors = row().flex_wrap();
         for (i, &(name, color)) in THEMES.iter().enumerate() {
             colors = colors.child(
                 row()
                     .id(("theme", i))
-                    .p_1()
-                    .rounded_md()
+                    .px_2()
+                    .py_1()
+                    .rounded(px(8.))
                     .border_1()
                     .border_color(if i == s.theme { s.accent() } else { rgba(0) })
                     .cursor_pointer()
@@ -75,60 +209,71 @@ impl Workspace {
                     ),
             );
         }
-        panel = panel.child(colors);
-        for (ui, label, font, size) in [
-            (true, "界面字体", &s.ui, s.ui_size),
-            (false, "编辑器字体", &s.editor, s.editor_size),
-        ] {
-            let id = ui as usize;
-            panel = panel.child(
+        let mut tex = self
+            .card("LaTeX 发行版")
+            .child(
                 row()
-                    .child(label)
-                    .child(self.button(
-                        ("family", id),
-                        if font.is_empty() {
-                            "系统默认 ▾".into()
-                        } else {
-                            format!("{font} ▾")
-                        },
-                        Command::FontList(ui),
-                        self.font_list == Some(ui),
-                        cx,
-                    ))
-                    .child(spacer())
-                    .child(self.button(("smaller", id), "−", Command::Size(ui, -1), false, cx))
-                    .child(format!("{size} px"))
-                    .child(self.button(("larger", id), "+", Command::Size(ui, 1), false, cx)),
+                    .flex_wrap()
+                    .child("停笔后")
+                    .child(div().w(px(74.)).child(Input::new(&self.delay_input)))
+                    .child("秒自动编译")
+                    .child(self.button("delay", "应用", Command::Delay, false, cx)),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .child(format!("当前延迟 {} 秒 · 可设 1–3600 秒", s.delay)),
             );
+        if self.distributions.is_empty() {
+            tex = tex.child("未检测到 LaTeX 发行版");
         }
-        if let Some(ui) = self.font_list {
-            let mut list = div().id("fonts").flex_1().min_h_0().overflow_y_scroll();
-            for (i, name) in self.fonts.iter().enumerate() {
-                let selected = if ui { &s.ui } else { &s.editor } == name;
-                list = list.child(self.button(
-                    ("font", i),
-                    if i == 0 {
-                        "系统默认".to_owned()
-                    } else {
-                        name.clone()
-                    },
-                    Command::Font(ui, i),
-                    selected,
-                    cx,
-                ));
+        for (root, bin, engines) in &self.distributions {
+            tex = tex.child(
+                div()
+                    .text_sm()
+                    .child(format!("安装路径  {}", root.display())),
+            );
+            if root != bin {
+                tex = tex.child(
+                    div()
+                        .text_sm()
+                        .child(format!("程序路径  {}", bin.display())),
+                );
             }
-            panel = panel.child(list);
-        } else {
-            panel = panel
-                .child(div().text_color(s.accent()).child("系统 LaTeX 引擎"))
-                .child(if self.engines.is_empty() {
-                    "未检测到 TeX 发行版".to_string()
-                } else {
-                    self.engines.clone()
-                })
-                .child("Typst 和 Markdown 使用内置排版引擎。");
+            tex = tex.child(div().text_sm().child(engines.join("  ·  ")));
         }
-        panel
+        let content = column()
+            .gap_3()
+            .p_4()
+            .child(self.card("主题颜色").child(colors))
+            .child(
+                self.card("界面与编辑器")
+                    .child(self.font_row(Family::Ui, cx))
+                    .child(self.font_row(Family::Editor, cx)),
+            )
+            .child(
+                self.card("Markdown 排版 · A4")
+                    .child(self.font_row(Family::Markdown, cx)),
+            )
+            .child(tex);
+        column()
+            .size_full()
+            .child(
+                row()
+                    .px_4()
+                    .h(px(48.))
+                    .child(div().font_weight(FontWeight::BOLD).child("设置"))
+                    .child(spacer())
+                    .child(self.button("done", "完成", Command::Preferences, true, cx)),
+            )
+            .child(
+                div()
+                    .id("settings-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(content),
+            )
     }
 }
 impl Render for Workspace {
@@ -160,27 +305,88 @@ impl Render for Workspace {
                     .text_lg()
                     .child("AuroraTex"),
             )
-            .child(button("new", "新建 ▾", Command::NewMenu, self.new_menu))
-            .child(button("open", "打开", Command::Open, false))
-            .child(button("save", "保存", Command::Save(false), false))
-            .child(button("as", "另存为", Command::Save(true), false))
-            .child(spacer())
-            .child(button(
-                "build",
-                if self.busy {
-                    "排版中…"
+            .child(self.icon("icons/plus.svg", "新建文稿", Command::NewMenu, cx))
+            .child(self.icon(
+                "icons/folder-open.svg",
+                if cfg!(target_os = "macos") {
+                    "打开  ⌘O"
                 } else {
-                    "编译预览"
+                    "打开  Ctrl+O"
+                },
+                Command::Open,
+                cx,
+            ))
+            .child(self.icon(
+                "save",
+                if cfg!(target_os = "macos") {
+                    "保存  ⌘S"
+                } else {
+                    "保存  Ctrl+S"
+                },
+                Command::Save(false),
+                cx,
+            ))
+            .child(self.icon(
+                "save-as",
+                if cfg!(target_os = "macos") {
+                    "另存为  ⇧⌘S"
+                } else {
+                    "另存为  Ctrl+Shift+S"
+                },
+                Command::Save(true),
+                cx,
+            ))
+            .child(spacer())
+            .when(self.format == Format::Latex, |b| {
+                b.child(
+                    row()
+                        .gap_1()
+                        .p_1()
+                        .rounded(px(10.))
+                        .bg(rgb(base))
+                        .child(button(
+                            "manual",
+                            "手动",
+                            Command::Mode(false),
+                            !s.latex_auto,
+                        ))
+                        .child(button("auto", "自动", Command::Mode(true), s.latex_auto)),
+                )
+                .child(self.icon(
+                    "clean",
+                    "清理当前文稿的 build 编译文件",
+                    Command::Clean,
+                    cx,
+                ))
+            })
+            .when(self.format != Format::Latex, |b| {
+                b.child(div().text_sm().text_color(rgb(muted)).child("实时预览"))
+            })
+            .child(self.icon(
+                if self.busy {
+                    "icons/loader-circle.svg"
+                } else {
+                    "run"
+                },
+                if cfg!(target_os = "macos") {
+                    "立即编译  ⌘Enter"
+                } else {
+                    "立即编译  Ctrl+Enter"
                 },
                 Command::Build,
-                true,
+                cx,
             ))
-            .child(button("export", "导出 PDF", Command::Export, false))
-            .child(button(
-                "settings",
-                "设置",
+            .child(self.icon("export", "导出 PDF", Command::Export, cx))
+            .child(div().w(px(1.)).h(px(20.)).bg(rgb(line)))
+            .child(self.icon(
+                "icons/settings.svg",
+                if cfg!(target_os = "macos") {
+                    "设置  ⌘,"
+                } else {
+                    "设置  Ctrl+,"
+                },
                 Command::Preferences,
-                self.preferences,
+                cx,
             ));
         let mut bar = row().px_4().py_2().bg(rgb(card));
         for f in [Format::Markdown, Format::Typst, Format::Latex] {
@@ -230,22 +436,41 @@ impl Render for Workspace {
             .bg(rgb(card))
             .border_b_1()
             .border_color(rgb(line))
-            .child("预览")
+            .child(if self.format == Format::Markdown {
+                "预览 · A4"
+            } else {
+                "预览"
+            })
             .child(spacer())
-            .child(button("prev", "‹", Command::Page(-1), false))
+            .child(self.icon("icons/chevron-left.svg", "上一页", Command::Page(-1), cx))
             .child(format!("{} / {count}", (self.page + 1).min(count)))
-            .child(button("next", "›", Command::Page(1), false))
+            .child(self.icon("icons/chevron-right.svg", "下一页", Command::Page(1), cx))
             .child(button("minus", "−", Command::Zoom(-10), false))
             .child(format!("{}%", self.zoom))
             .child(button("plus", "+", Command::Zoom(10), false));
-        let mut paper = div().id("paper").flex_1().min_h_0().overflow_scroll().p_4();
+        let mut paper = div()
+            .id("paper")
+            .track_scroll(&self.paper_scroll)
+            .debug_selector(|| "paper-scroll".into())
+            .flex_1()
+            .min_h_0()
+            .overflow_scroll()
+            .px_4()
+            .pb_4();
         if let Some(image) = &self.image {
             let width = (f32::from(w.viewport_size().width) * 0.5 - 36.) * self.zoom as f32 / 100.;
             paper = paper.child(
                 div()
+                    .debug_selector(|| "page-box".into())
                     .w(px(width))
-                    .shadow_md()
-                    .child(img(image.clone()).w_full()),
+                    .h(px(width * self.aspect))
+                    .bg(rgb(0xffffff))
+                    .child(
+                        img(image.clone())
+                            .debug_selector(|| "page-image".into())
+                            .w(px(width))
+                            .h(px(width * self.aspect)),
+                    ),
             );
         } else {
             paper = paper.child(
