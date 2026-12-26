@@ -162,6 +162,7 @@ struct Workspace {
     search: search::ProjectSearch,
     library: library::Library,
     math_open: bool,
+    math_category: usize,
     typst_path: Option<PathBuf>,
     typst_version: String,
     tab: Tab,
@@ -276,6 +277,7 @@ impl Workspace {
             typst_path,
             typst_version,
             math_open: false,
+            math_category: 0,
             #[cfg(test)]
             test_chrome: None,
             header_press: None,

@@ -6,10 +6,18 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
-items = (root / "src/math.rs").read_text().split("= &[", 1)[1].split("];", 1)[0]
-formulas = re.findall(r'\(\s*"[^"]+",\s*r?"([^"]+)",\s*"[^"]+"', items)
-if len(formulas) != len(re.findall(r"^    \(", items, re.MULTILINE)):
-    raise ValueError("Check the formula list in src/math.rs")
+source = (root / "src/math.rs").read_text()
+sections = re.findall(r'columns: (\d+), items: &\[(.*?)\]\}', source, re.S)
+formulas = []
+sizes = []
+for columns, items in sections:
+    latex = re.findall(r'\("[^"]+", r"([^"]+)", r"[^"]+"\)', items)
+    if not latex or len(latex) != items.count('("'):
+        raise ValueError("Check the formula list in src/math.rs")
+    formulas.extend(latex)
+    sizes.extend([{3: (196, 58), 4: (144, 58), 5: (112, 32), 12: (24, 24)}[int(columns)]] * len(latex))
+if not formulas or len(sections) != source.count("items: &["):
+    raise ValueError("Check the section layout in src/math.rs")
 
 dest = root / "assets/math"
 dest.mkdir(exist_ok=True)
@@ -30,13 +38,21 @@ with TemporaryDirectory() as tmp:
         svg = page.read_text()
         x, y, width, height = map(float, re.search(r"viewBox='([^']+)'", svg)[1].split())
         # Center all samples on the same em scale, preserving the formula aspect ratio.
-        w, h = (112, 32) if i < 10 else (24, 24)
-        scale = min(1.75 if i < 10 else 2, (w - 4) / width, (h - 4) / height)
+        w, h = sizes[i]
+        scale = min(2 if w == 24 else 1.75, (w - 4) / width, (h - 4) / height)
         dx = (w - width * scale) / 2 - x * scale
         dy = (h - height * scale) / 2 - y * scale
         body = svg.split("<svg ", 1)[1].split(">", 1)[1].split("</svg>", 1)[0]
         (dest / f"{i}.svg").write_text(
             f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 {w} {h}">\n'
-            f'<title>{escape(expr)}</title>\n'
+            f'<title>{escape(expr, quote=False)}</title>\n'
             f'<g transform="translate({dx:.3f} {dy:.3f}) scale({scale:.4f})">{body}</g>\n</svg>\n'
         )
+
+# Keep the asset table in sync when sections are added or reordered.
+icons = root / "src/icons.rs"
+entries = "".join(f'    "math/{i}",\n' for i in range(len(formulas)))
+text, count = re.subn(r'(?:    "math/\d+",\n)+', entries, icons.read_text())
+if count != 1:
+    raise ValueError("Missing formula entries in src/icons.rs")
+icons.write_text(text)

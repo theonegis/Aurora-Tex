@@ -273,25 +273,69 @@ impl Workspace {
             }))
     }
     pub(crate) fn math_panel(&self, cx: &Context<Self>) -> Div {
-        let mut panel = column().p_4().gap_3();
+        use math::CATEGORIES;
         let tint = self.tint();
         let ink = self.settings.header_accent();
-        for (label, indices, cols) in [
-            ("常用公式", 0..10, 5),
-            ("希腊字母", 10..23, 13),
-            ("数学符号", 23..math::ITEMS.len(), 11),
-        ] {
+        let tabs = row()
+            .gap_1()
+            .p_1()
+            .rounded(px(11.))
+            .bg(self.well())
+            .children(CATEGORIES.iter().enumerate().map(|(i, (name, _))| {
+                row()
+                    .id(("math-category", i))
+                    .debug_selector(move || (*name).into())
+                    .flex_1()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .h(px(32.))
+                    .text_size(px(13.))
+                    .whitespace_nowrap()
+                    .when_else(
+                        i == self.math_category,
+                        |v| {
+                            v.bg(self.surface())
+                                .text_color(ink)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .shadow_sm()
+                        },
+                        |v| {
+                            v.cursor_pointer()
+                                .text_color(self.icon_ink())
+                                .hover(move |v| v.bg(tint))
+                        },
+                    )
+                    .child(self.tr(name))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.math_category = i;
+                        cx.notify();
+                    }))
+            }));
+        let mut panel = column().p_4().gap_3().child(tabs);
+        let mut index = CATEGORIES[..self.math_category]
+            .iter()
+            .flat_map(|(_, sections)| sections.iter())
+            .map(|s| s.items.len())
+            .sum::<usize>();
+        for group in CATEGORIES[self.math_category].1 {
+            let (width, height) = match group.columns {
+                3 => (196., 58.),
+                4 => (144., 58.),
+                5 => (112., 32.),
+                _ => (24., 24.),
+            };
             let mut section = column().gap_1().child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(12.))
                     .text_color(self.muted_ink())
-                    .child(self.tr(label)),
+                    .child(self.tr(group.title)),
             );
-            for chunk in indices.collect::<Vec<_>>().chunks(cols) {
+            for chunk in group.items.chunks(group.columns) {
                 let mut keys = row().gap(px(5.));
-                for &i in chunk {
-                    let (label, latex, typst) = math::ITEMS[i];
+                for &(label, latex, typst) in chunk {
+                    let i = index;
+                    index += 1;
                     let tip = match self.format {
                         Format::Markdown => label,
                         Format::Typst => typst,
@@ -300,12 +344,13 @@ impl Workspace {
                     keys = keys.child(
                         row()
                             .id(("formula-item", i))
+                            .debug_selector(move || typst.into())
                             .group("formula-item")
                             .flex_1()
                             .justify_center()
-                            .h(px(34.))
+                            .h(px(f32::max(36., height + 4.)))
                             .bg(self.well())
-                            .rounded(px(6.))
+                            .rounded(px(8.))
                             .cursor_pointer()
                             .hover(move |v| v.bg(tint))
                             .active(move |v| v.bg(Rgba { a: 0.24, ..tint }))
@@ -316,11 +361,8 @@ impl Workspace {
                                 svg()
                                     .path(format!("math/{i}"))
                                     .flex_shrink_0()
-                                    .when_else(
-                                        i < 10,
-                                        |v| v.w(px(112.)).h(px(32.)),
-                                        |v| v.size(px(24.)),
-                                    )
+                                    .w(px(width))
+                                    .h(px(height))
                                     .text_color(self.icon_ink())
                                     .group_hover("formula-item", move |v| v.text_color(ink)),
                             )
