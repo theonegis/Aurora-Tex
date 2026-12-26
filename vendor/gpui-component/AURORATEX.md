@@ -5,3 +5,4 @@ AuroraTex adds four public InputState methods at the end of src/input/state.rs t
 the actual viewport and wrapped line heights, scroll without moving the caret, and
 update tab width in place. Recheck these methods when upgrading the dependency.
 The two highlighter modules omit deprecated std::usize imports.
+AuroraTex also sizes the line number gutter by digit count and increases the text gap in src/input/element.rs.

@@ -1,10 +1,47 @@
 use crate::Workspace;
 impl Workspace {
     pub fn tr<'a>(&self, key: &'a str) -> &'a str {
-        if !self.settings.english {
+        if !self.style_settings().english {
             return key;
         }
         match key {
+            "仅调整显示，保留文件中的换行。" => {
+                "Wrap long lines without editing the file."
+            }
+            "使用本机安装的 Typst 命令行程序。" => "Use a local Typst executable.",
+            "停止编辑后等待 1–3600 秒。" => "Wait 1–3600 seconds after typing stops.",
+            "在编辑器与 PDF 之间双向跟随阅读位置。" => {
+                "Keep the editor and PDF preview in sync."
+            }
+            "复制路径" => "Copy path",
+            "外观" => "Appearance",
+            "外观模式" => "Color mode",
+            "工作区" => "Workspace",
+            "强调色" => "Accent color",
+            "排版引擎" => "Typesetting engine",
+            "放大" => "Zoom in",
+            "文档格式" => "Document formats",
+            "正文排版" => "Body text",
+            "浅色" => "Light",
+            "深色" => "Dark",
+            "界面字体" => "Interface font",
+            "纸张尺寸" => "Paper size",
+            "编译" => "Build",
+            "编译模式" => "Build mode",
+            "编辑器字体" => "Editor font",
+            "编辑行为" => "Editing",
+            "缩小" => "Zoom out",
+            "跟随系统" => "System",
+            "路径已复制" => "Path copied",
+            "返回文稿" => "Back to document",
+            "适用于 Markdown 预览与导出的 PDF。" => {
+                "Used for Markdown preview and PDF export."
+            }
+            "随 AuroraTex 安装，可离线排版。" => {
+                "Included with AuroraTex. Works offline."
+            }
+            "预览与导出" => "Preview and export",
+
             "同步滚动" => "Sync scrolling",
             "显示行号" => "Line numbers",
             "自动换行" => "Word wrap",
@@ -29,7 +66,7 @@ impl Workspace {
             "手动" => "Manual",
             "自动" => "Auto",
             "清理当前文稿的 build 编译文件" => "Clean build files",
-            "实时预览" => "Live preview",
+
             "立即编译  ⌘Enter" => "Build  ⌘Enter",
             "立即编译  Ctrl+Enter" => "Build  Ctrl+Enter",
             "导出 PDF" => "Export PDF",
@@ -67,7 +104,7 @@ impl Workspace {
             "界面与编辑器" => "Interface and editor",
             "Markdown 排版 · A4" => "Markdown typography · A4",
             "设置" => "Settings",
-            "完成" => "Done",
+
             "暖红" => "Red",
             "橙" => "Orange",
             "黄" => "Yellow",
@@ -202,12 +239,15 @@ impl Workspace {
     }
     pub fn status_text(&self) -> String {
         let text = self.status.lines().next().unwrap_or_default();
-        if self.settings.english {
+        if self.style_settings().english {
             if text.starts_with("编译失败 · ") {
                 return self.tr(text.trim_start_matches("编译失败 · ")).into();
             }
             if text.starts_with("停止编辑 ") {
-                return format!("Build after {} s of inactivity", self.settings.delay);
+                return format!(
+                    "Build after {} s of inactivity",
+                    self.style_settings().delay
+                );
             }
             if text.starts_with("已定位到第 ") {
                 return format!("Line {}", text.split_whitespace().nth(1).unwrap_or(""));
@@ -216,7 +256,7 @@ impl Workspace {
                 return format!("{} documents", self.project.files.len());
             }
             if text.starts_with("自动编译延迟已设为") {
-                return format!("Auto-build delay: {} s", self.settings.delay);
+                return format!("Auto-build delay: {} s", self.style_settings().delay);
             }
             if let Some(path) = text.strip_prefix("主文件 · ") {
                 return format!("Main file · {path}");

@@ -7,7 +7,7 @@
 点击工具栏的「＋」从中文示例开始，也可以直接打开 UTF-8 文稿。鼠标悬停在图标上可查看操作名称和快捷键。
 
 - Markdown、Typst 在打开或新建时自动排版，停笔 400 毫秒后更新预览。编辑过程中保留上次的页面，最新排版完成后可导出 PDF。
-- LaTeX 默认手动编译。选择工具栏中的「自动」，每次修改后重新计时。默认停笔 30 秒后编译，可在「设置 → LaTeX 发行版」输入 1–3600 秒并点击「应用」。随时点击三角形按钮即可立即编译。
+- LaTeX 默认手动编译。选择工具栏中的「自动」，每次修改后重新计时。默认停笔 30 秒后编译，可在「设置 → LaTeX → 自动编译延迟」输入 1–3600 秒并点击「应用」。随时点击三角形按钮即可立即编译。
 - Markdown 使用 A4 纸张。Typst 和 LaTeX 按文稿设置逐页显示纸张大小与方向。例如 Typst 可写 `#set page(paper: "a5", flipped: true)`，LaTeX 可在导言区写 `\usepackage[a5paper,landscape]{geometry}`。
 
 | 文稿 | 排版方式 | 示例 |
@@ -30,7 +30,7 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 
 ## 双向同步滚动
 
-「设置 → 界面与编辑器 → 同步滚动」默认开启。两侧都有滚动空间时，滚动任一侧，另一侧会跟随，编辑光标和选区保持原位。定位以视口上方约三分之一处为基准，考虑软换行、页间距和缩放。
+「设置 → 编辑器 → 同步滚动」默认开启。两侧都有滚动空间时，滚动任一侧，另一侧会跟随，编辑光标和选区保持原位。定位以视口上方约三分之一处为基准，考虑软换行、页间距和缩放。
 
 - LaTeX 使用 SyncTeX 和 Poppler 的 `pdfinfo` 读取当前文件的源码行与页面位置。
 - 内置 Typst 按字形的源码位置定位。Markdown 在转换时记录原文位置，再通过内置 Typst 获取页内坐标。
@@ -41,8 +41,9 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 - 界面可切换简体中文或 English。行号与自动换行默认开启，软换行仅影响显示，默认不加换行标记。可显示缩进参考线，Tab 默认插入 2 个空格，可调为 1–8 个。
 - Typst 默认使用内置版本。设置中可以切换为检测到的系统版本，也可以手动选择 Typst 可执行文件。
 - 编辑器通过 GPUI 原生输入接口处理预编辑、候选词上屏和取消输入。Linux 使用 Wayland text-input-v3 或 X11 XIM，需要桌面环境和输入法配合。建议安装 Noto Sans CJK SC 和 Noto Serif CJK SC。
-- 在「设置」中分别选择界面和编辑器的字体与字号。在「Markdown 排版」中单独选择预览和 PDF 的正文字体与字号（8–40 pt）。Typst、LaTeX 的排版字体由文稿控制。设置保存在系统配置目录的 `AuroraTex/preferences.json`。
-- 沿用 AuroraPDF 的九种主题色，默认极光青，选择「墨」切换至深色界面。
+- 在「设置」中分别选择界面和编辑器的字体与字号。在「设置 → Markdown」中单独选择预览和 PDF 的正文字体与字号（8–40 pt）。Typst、LaTeX 的排版字体由文稿控制。设置保存在系统配置目录的 `AuroraTex/preferences.json`。
+- 「设置 → 外观」提供浅色、深色、跟随系统三种模式，默认跟随系统。九种强调色可独立选择，默认极光青。旧版本的「墨」配置会迁移为深色模式，其他旧配色保留浅色外观。
+- 在设置中预览外观和字体，点击「应用」或按 Ctrl+S（macOS 为 ⌘S）保存并返回文稿。返回箭头或 Esc 取消本次修改。字体列表展开时，第一次按 Esc 只收起列表。
 
 | 操作 | Linux / Windows | macOS |
 | --- | --- | --- |
@@ -70,3 +71,5 @@ cargo test --locked
 ## 致谢
 
 感谢 [FeatherTex](https://github.com/framrt/FeatherTex) 的作者和贡献者。AuroraTex 的源码编辑与预览分栏、编译和导出流程参考了 FeatherTex 的部分交互设计。AuroraTex 使用 GPUI 独立实现，界面与主题设计借鉴 AuroraPDF。
+
+工具栏和设置控件使用 [Phosphor Icons](https://github.com/phosphor-icons/core) 的 Regular 图标（@phosphor-icons/core 2.1.1，[MIT 许可](assets/phosphor-regular/LICENSE)）。文稿类型标志来自 [Simple Icons](https://github.com/simple-icons/simple-icons) 14.2.0（[CC0](assets/simple/LICENSE)）。所选 SVG 编译进应用，运行时无需联网。

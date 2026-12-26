@@ -1,0 +1,925 @@
+use super::*;
+use crate::{
+    header::glyph,
+    settings::{Appearance, THEMES},
+    view::{column, row, spacer},
+};
+use gpui::prelude::FluentBuilder;
+use gpui_component::tooltip::Tooltip;
+#[derive(Clone, Copy, PartialEq)]
+pub enum Category {
+    Appearance,
+    Editor,
+    Markdown,
+    Typst,
+    Latex,
+}
+impl Category {
+    fn info(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Appearance => ("外观", "phosphor-regular/palette"),
+            Self::Editor => ("编辑器", "phosphor-regular/text-aa"),
+            Self::Markdown => ("Markdown", "simple/markdown"),
+            Self::Typst => ("Typst", "simple/typst"),
+            Self::Latex => ("LaTeX", "simple/latex"),
+        }
+    }
+}
+impl Workspace {
+    pub fn style_settings(&self) -> &Settings {
+        if self.preferences {
+            &self.draft
+        } else {
+            &self.settings
+        }
+    }
+    fn surface(&self) -> Rgba {
+        rgb(if self.style_settings().dark() {
+            0x303947
+        } else {
+            0xffffff
+        })
+    }
+    fn muted_ink(&self) -> Rgba {
+        rgb(if self.style_settings().dark() {
+            0xb4c1d2
+        } else {
+            0x607086
+        })
+    }
+    fn well(&self) -> Rgba {
+        rgb(if self.style_settings().dark() {
+            0x252d39
+        } else {
+            0xf0f3f7
+        })
+    }
+    fn tint(&self) -> Rgba {
+        Rgba {
+            a: 0.13,
+            ..self.style_settings().accent()
+        }
+    }
+    fn block(&self) -> Div {
+        column()
+            .flex_shrink_0()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(self.line())
+            .bg(self.surface())
+    }
+    fn section(&self, title: &'static str, content: Div) -> Div {
+        column()
+            .flex_shrink_0()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.tr(title)),
+            )
+            .child(content)
+    }
+    fn divider(&self) -> Div {
+        div().mx_4().h(px(1.)).bg(self.line()).flex_shrink_0()
+    }
+    fn field(&self, title: &'static str, hint: &'static str) -> Div {
+        row().px_4().py_3().min_h(px(56.)).gap_4().child(
+            column()
+                .flex_1()
+                .gap_1()
+                .child(div().font_weight(FontWeight::MEDIUM).child(self.tr(title)))
+                .when(!hint.is_empty(), |v| {
+                    v.child(
+                        div()
+                            .text_sm()
+                            .text_color(self.muted_ink())
+                            .child(self.tr(hint)),
+                    )
+                }),
+        )
+    }
+    pub fn segments(
+        &self,
+        id: &'static str,
+        items: [(&'static str, Command); 2],
+        second: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let mut bar = row()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(8.))
+            .bg(self.well())
+            .flex_shrink_0();
+        for (index, (label, cmd)) in items.into_iter().enumerate() {
+            let selected = second == (index == 1);
+            let tint = self.tint();
+            bar = bar.child(
+                row()
+                    .id((id, index))
+                    .px_3()
+                    .h(px(26.))
+                    .justify_center()
+                    .rounded(px(6.))
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .cursor_pointer()
+                    .when_else(
+                        selected,
+                        |v| v.bg(self.surface()).shadow_sm(),
+                        |v| v.text_color(self.muted_ink()).hover(move |b| b.bg(tint)),
+                    )
+                    .child(self.tr(label))
+                    .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx))),
+            );
+        }
+        bar
+    }
+    fn switch(
+        &self,
+        id: &'static str,
+        on: bool,
+        cmd: Command,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        row()
+            .id(id)
+            .w(px(38.))
+            .h(px(22.))
+            .p(px(3.))
+            .flex_shrink_0()
+            .rounded_full()
+            .cursor_pointer()
+            .bg(if on {
+                self.draft.accent()
+            } else if self.draft.dark() {
+                rgb(0x586579)
+            } else {
+                rgb(0xbac4cf)
+            })
+            .when(on, |v| v.justify_end())
+            .child(
+                div()
+                    .size(px(16.))
+                    .rounded_full()
+                    .bg(rgb(0xffffff))
+                    .shadow_sm(),
+            )
+            .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+    }
+    fn stepper(
+        &self,
+        id: &'static str,
+        value: String,
+        minus: Command,
+        plus: Command,
+        cx: &Context<Self>,
+    ) -> Div {
+        let tint = self.tint();
+        let key = |index: usize, icon, cmd| {
+            row()
+                .id((id, index))
+                .size(px(30.))
+                .rounded_md()
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |v| v.bg(tint))
+                .child(glyph(icon, 15., self.icon_ink()))
+                .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+        };
+        row()
+            .gap_0()
+            .border_1()
+            .border_color(self.line())
+            .rounded(px(7.))
+            .flex_shrink_0()
+            .child(key(0, "phosphor-regular/minus", minus))
+            .child(div().w(px(62.)).text_sm().text_center().child(value))
+            .child(key(1, "phosphor-regular/plus", plus))
+    }
+    fn appearance_page(&self, cx: &Context<Self>) -> Div {
+        let s = &self.draft;
+        let mut schemes = row().gap_3();
+        for (i, (mode, title)) in [
+            (Appearance::Light, "浅色"),
+            (Appearance::Dark, "深色"),
+            (Appearance::System, "跟随系统"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let selected = s.appearance == mode;
+            let accent = s.accent();
+            let tint = self.tint();
+            let mut sample = row()
+                .h(px(65.))
+                .gap_0()
+                .rounded(px(6.))
+                .overflow_hidden()
+                .border_1()
+                .border_color(self.line());
+            for &dark in match mode {
+                Appearance::Light => &[false][..],
+                Appearance::Dark => &[true][..],
+                Appearance::System => &[false, true][..],
+            } {
+                let (side, body, stroke) = if dark {
+                    (0x242c39, 0x354051, 0x69778b)
+                } else {
+                    (0xe4eaf2, 0xffffff, 0xcad3df)
+                };
+                sample = sample.child(
+                    row()
+                        .gap_0()
+                        .h_full()
+                        .flex_1()
+                        .bg(rgb(body))
+                        .child(
+                            column()
+                                .h_full()
+                                .w(relative(0.26))
+                                .bg(rgb(side))
+                                .p_1()
+                                .gap_1()
+                                .pt_3()
+                                .child(div().h(px(5.)).rounded_full().bg(accent))
+                                .child(div().h(px(3.)).rounded_full().bg(rgb(stroke))),
+                        )
+                        .child(
+                            column()
+                                .flex_1()
+                                .px_2()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .h(px(5.))
+                                        .w(relative(0.48))
+                                        .rounded_full()
+                                        .bg(rgb(stroke)),
+                                )
+                                .child(div().h(px(3.)).rounded_full().bg(rgb(stroke)))
+                                .child(
+                                    div()
+                                        .h(px(3.))
+                                        .rounded_full()
+                                        .w(relative(0.75))
+                                        .bg(rgb(stroke)),
+                                ),
+                        ),
+                );
+            }
+            schemes = schemes.child(
+                column()
+                    .id(("appearance", i))
+                    .debug_selector(move || format!("mode-{i}").into())
+                    .flex_1()
+                    .gap_2()
+                    .p(px(9.))
+                    .rounded(px(11.))
+                    .cursor_pointer()
+                    .bg(self.surface())
+                    .border_1()
+                    .border_color(if selected { accent } else { self.line() })
+                    .when(selected, |v| v.bg(self.surface().blend(tint)))
+                    .hover(move |v| v.border_color(accent))
+                    .child(sample)
+                    .child(
+                        row()
+                            .px_1()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(self.tr(title))
+                            .child(spacer())
+                            .when(selected, |v| {
+                                v.child(glyph("phosphor-regular/check-circle", 17., accent))
+                            }),
+                    )
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.handle(Command::Appearance(mode), w, cx)
+                    })),
+            );
+        }
+        let mut colors = row().gap(px(5.));
+        for (i, &(title, color)) in THEMES.iter().enumerate() {
+            let label = self.tr(title);
+            let selected = s.theme == i;
+            let accent = s.accent();
+            colors = colors.child(
+                row()
+                    .id(("swatch", i))
+                    .size(px(28.))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(if selected { accent } else { rgba(0) })
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |v| v.border_color(accent))
+                    .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+                    .child(
+                        row()
+                            .size(px(20.))
+                            .rounded_full()
+                            .bg(rgb(color))
+                            .justify_center()
+                            .when(selected, |v| {
+                                v.child(glyph("phosphor-regular/check", 14., rgb(0xffffff)))
+                            }),
+                    )
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.handle(Command::Theme(i), w, cx)),
+                    ),
+            );
+        }
+        column()
+            .gap_5()
+            .flex_shrink_0()
+            .child(self.section("外观模式", schemes))
+            .child(
+                self.block()
+                    .child(self.field("强调色", THEMES[s.theme].0).child(colors))
+                    .child(self.divider())
+                    .child(
+                        row()
+                            .px_4()
+                            .py_3()
+                            .child(glyph("phosphor-regular/globe", 18., self.muted_ink()))
+                            .child(self.tr("界面语言"))
+                            .child(spacer())
+                            .child(self.segments(
+                                "language",
+                                [
+                                    ("简体中文", Command::Language(false)),
+                                    ("English", Command::Language(true)),
+                                ],
+                                s.english,
+                                cx,
+                            )),
+                    ),
+            )
+            .child(self.section("界面字体", self.font_row(Family::Ui, cx)))
+    }
+    fn font_row(&self, f: Family, cx: &Context<Self>) -> Div {
+        let s = &self.draft;
+        let (font, size, unit) = match f {
+            Family::Ui => (&s.ui, s.ui_size, "px"),
+            Family::Editor => (&s.editor, s.editor_size, "px"),
+            Family::Markdown => (&s.markdown, s.markdown_size, "pt"),
+        };
+        let id = f as usize;
+        let open = self.font_list == Some(f);
+        let dropdown = row()
+            .id(("family", id))
+            .flex_1()
+            .min_w_0()
+            .justify_between()
+            .px_3()
+            .h(px(32.))
+            .border_1()
+            .rounded(px(9.))
+            .border_color(if open { s.accent() } else { self.line() })
+            .bg(rgb(if s.dark() { 0x303947 } else { 0xffffff }))
+            .cursor_pointer()
+            .on_click(cx.listener(move |app, _, w, cx| app.handle(Command::FontList(f), w, cx)))
+            .child(div().flex_1().truncate().child(if font.is_empty() {
+                self.tr("默认字体").to_owned()
+            } else {
+                font.clone()
+            }))
+            .child(glyph(
+                if open {
+                    "phosphor-regular/caret-up"
+                } else {
+                    "phosphor-regular/caret-down"
+                },
+                16.,
+                self.icon_ink(),
+            ));
+        let mut block = self
+            .block()
+            .p_4()
+            .gap_2()
+            .child(row().gap_3().child(dropdown).child(self.stepper(
+                "font-size",
+                format!("{size} {unit}"),
+                Command::Size(f, -1),
+                Command::Size(f, 1),
+                cx,
+            )));
+        if open {
+            let mut list = div()
+                .id(("fonts", id))
+                .h(px(186.))
+                .overflow_y_scroll()
+                .bg(rgb(if s.dark() { 0x303947 } else { 0xffffff }))
+                .border_1()
+                .border_color(self.line())
+                .rounded(px(9.))
+                .p_1();
+            for (i, name) in self.fonts.iter().enumerate() {
+                let accent = s.accent();
+                list =
+                    list.child(
+                        row()
+                            .id(("font", i))
+                            .cursor_pointer()
+                            .px_3()
+                            .py_1()
+                            .rounded_md()
+                            .when(font == name, |v| {
+                                v.text_color(accent).font_weight(FontWeight::BOLD)
+                            })
+                            .hover(move |v| v.bg(Rgba { a: 0.12, ..accent }))
+                            .child(if i == 0 {
+                                self.tr("默认字体").to_owned()
+                            } else {
+                                name.clone()
+                            })
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                app.handle(Command::Font(f, i), w, cx)
+                            })),
+                    );
+            }
+            block = block.child(list);
+        }
+        let sample = match f {
+            Family::Ui => "AuroraTex   ·   Aa Bb Cc   0123456789",
+            Family::Editor => "x = (a + b) / 2;   { α, β, γ }   0 O 1 l",
+            Family::Markdown => "The northern lights   ·   0123456789",
+        };
+        block.child(
+            div()
+                .rounded_md()
+                .bg(self.well())
+                .px_4()
+                .py_3()
+                .truncate()
+                .text_size(px(if f == Family::Markdown {
+                    size as f32 * 4. / 3.
+                } else {
+                    size as f32
+                }))
+                .when(!font.is_empty(), |v| v.font_family(font.clone()))
+                .when(font.is_empty() && f == Family::Editor, |v| {
+                    v.font_family(gpui_component::Theme::global(cx).mono_font_family.clone())
+                })
+                .child(if s.english {
+                    sample.to_string()
+                } else {
+                    format!("极光   {sample}")
+                }),
+        )
+    }
+    fn editor_page(&self, cx: &Context<Self>) -> Div {
+        let s = &self.draft;
+        let mut controls = self.block();
+        for (id, label, hint, enabled, cmd) in [
+            ("lines", "显示行号", "", s.line_numbers, Command::Lines),
+            (
+                "wrap",
+                "自动换行",
+                "仅调整显示，保留文件中的换行。",
+                s.wrap,
+                Command::Wrap,
+            ),
+            ("guides", "缩进参考线", "", s.guides, Command::Guides),
+            (
+                "sync",
+                "同步滚动",
+                "在编辑器与 PDF 之间双向跟随阅读位置。",
+                s.linked_scroll,
+                Command::LinkedScroll,
+            ),
+        ] {
+            controls = controls
+                .child(
+                    self.field(label, hint)
+                        .child(self.switch(id, enabled, cmd, cx)),
+                )
+                .child(self.divider());
+        }
+        controls = controls.child(
+            self.field("Tab 空格数", "")
+                .child(glyph("phosphor-regular/text-indent", 18., self.muted_ink()))
+                .child(self.stepper(
+                    "spaces",
+                    s.spaces.to_string(),
+                    Command::Spaces(-1),
+                    Command::Spaces(1),
+                    cx,
+                )),
+        );
+        column()
+            .gap_5()
+            .flex_shrink_0()
+            .child(self.section("编辑器字体", self.font_row(Family::Editor, cx)))
+            .child(self.section("编辑行为", controls))
+    }
+    fn path_field(&self, label: &'static str, path: &Path, cx: &Context<Self>) -> Div {
+        let value = path.display().to_string();
+        let tip = format!("{}   ·   {}", self.tr("复制路径"), value);
+        let tint = self.tint();
+        row()
+            .gap_3()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(self.muted_ink())
+                    .child(self.tr(label)),
+            )
+            .child(
+                row()
+                    .id(SharedString::from(format!("{label}-{value}")))
+                    .min_w_0()
+                    .flex_1()
+                    .h(px(32.))
+                    .px_2()
+                    .rounded_md()
+                    .bg(self.well())
+                    .cursor_pointer()
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .hover(move |v| v.bg(tint))
+                    .child(div().flex_1().truncate().text_sm().child(value.clone()))
+                    .child(glyph("phosphor-regular/copy", 15., self.muted_ink()))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+                        app.status = "路径已复制".into();
+                        cx.notify();
+                    })),
+            )
+    }
+    fn tag(&self, text: String) -> Div {
+        div()
+            .px_2()
+            .py(px(3.))
+            .rounded(px(5.))
+            .bg(self.well())
+            .text_color(self.icon_ink())
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(text)
+    }
+    fn typst_page(&self, cx: &Context<Self>) -> Div {
+        let external = self.draft.typst_cli.is_some();
+        let accent = self.draft.accent();
+        let mut engines = column().gap_3();
+        for (system, icon, title, version, description) in [
+            (
+                false,
+                "phosphor-regular/package",
+                "内置 Typst",
+                system_typst::bundled_version(),
+                "随 AuroraTex 安装，可离线排版。",
+            ),
+            (
+                true,
+                "phosphor-regular/monitor",
+                "系统 Typst",
+                self.typst_version.clone(),
+                if self.typst_version.is_empty() {
+                    "未检测到系统 Typst"
+                } else {
+                    "使用本机安装的 Typst 命令行程序。"
+                },
+            ),
+        ] {
+            let selected = external == system;
+            let cmd = if system && version.is_empty() {
+                Command::BrowseTypst
+            } else {
+                Command::Typst(system)
+            };
+            let choice = row()
+                .id(("engine", system as usize))
+                .cursor_pointer()
+                .p_4()
+                .gap_3()
+                .child(
+                    row()
+                        .size(px(38.))
+                        .rounded_lg()
+                        .bg(self.well())
+                        .justify_center()
+                        .child(glyph(icon, 21., self.icon_ink())),
+                )
+                .child(
+                    column()
+                        .flex_1()
+                        .gap_1()
+                        .child(
+                            row()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(self.tr(title)),
+                                )
+                                .when(!version.is_empty(), |v| {
+                                    v.child(self.tag(format!("v{version}")))
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(self.muted_ink())
+                                .child(self.tr(description)),
+                        ),
+                )
+                .child(
+                    row()
+                        .size(px(17.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if selected { accent } else { self.muted_ink() })
+                        .justify_center()
+                        .when(selected, |v| {
+                            v.child(div().size(px(9.)).bg(accent).rounded_full())
+                        }),
+                )
+                .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)));
+            engines = engines.child(
+                self.block()
+                    .when(selected, |v| v.border_color(accent))
+                    .child(choice)
+                    .when(system, |v| {
+                        v.child(self.divider()).child(
+                            column()
+                                .gap_3()
+                                .p_4()
+                                .when_some(self.typst_path.as_deref(), |v, path| {
+                                    v.child(self.path_field("程序路径", path, cx))
+                                })
+                                .child(row().child(spacer()).child(self.button(
+                                    "browse",
+                                    "选择程序",
+                                    Command::BrowseTypst,
+                                    false,
+                                    cx,
+                                ))),
+                        )
+                    }),
+            );
+        }
+        self.section("排版引擎", engines)
+    }
+    fn latex_page(&self, cx: &Context<Self>) -> Div {
+        let s = &self.draft;
+        let build = self
+            .block()
+            .child(self.field("编译模式", "").child(self.segments(
+                "mode",
+                [
+                    ("手动", Command::Mode(false)),
+                    ("自动", Command::Mode(true)),
+                ],
+                s.latex_auto,
+                cx,
+            )))
+            .child(self.divider())
+            .child(
+                self.field("自动编译延迟", "停止编辑后等待 1–3600 秒。")
+                    .child(div().w(px(82.)).child(Input::new(&self.delay_input)))
+                    .child(self.tr("秒")),
+            );
+        let mut installs = column().gap_3();
+        if self.distributions.is_empty() {
+            installs = installs.child(
+                self.block()
+                    .p_4()
+                    .gap_2()
+                    .child(self.tr("未检测到 LaTeX 发行版"))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(self.muted_ink())
+                            .child(self.tr("请安装 TeX Live、MacTeX 或 MiKTeX")),
+                    ),
+            );
+        }
+        for (root, bin, engines) in &self.distributions {
+            let path = root.to_string_lossy().to_lowercase();
+            let title = if path.contains("texlive") {
+                let year = root.file_name().unwrap_or_default().to_string_lossy();
+                if year.len() == 4 && year.parse::<u16>().is_ok() {
+                    format!("TeX Live {year}")
+                } else {
+                    "TeX Live".into()
+                }
+            } else if path.contains("miktex") {
+                "MiKTeX".into()
+            } else {
+                "TeX".into()
+            };
+            let mut tags = row().flex_wrap().gap_1();
+            for name in engines {
+                tags = tags.child(self.tag(name.to_string()));
+            }
+            installs = installs.child(
+                self.block()
+                    .p_4()
+                    .gap_3()
+                    .child(
+                        row()
+                            .flex_wrap()
+                            .child(glyph(
+                                "phosphor-regular/check-circle",
+                                19.,
+                                rgb(if s.dark() { 0x72d5ad } else { 0x208465 }),
+                            ))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                            .child(spacer())
+                            .child(tags),
+                    )
+                    .child(self.path_field("安装路径", root, cx))
+                    .child(self.path_field("程序路径", bin, cx)),
+            );
+        }
+        column()
+            .flex_shrink_0()
+            .gap_5()
+            .child(self.section("编译", build))
+            .child(self.section("LaTeX 发行版", installs))
+    }
+    pub fn settings_panel(&self, cx: &Context<Self>) -> impl IntoElement {
+        let s = &self.draft;
+        let mut nav = column()
+            .debug_selector(|| "pref-nav".into())
+            .w(px(208.))
+            .flex_shrink_0()
+            .h_full()
+            .p_4()
+            .gap_1()
+            .bg(rgb(if s.dark() { 0x2b3441 } else { 0xf8fafc }))
+            .border_r_1()
+            .border_color(self.line());
+        for (i, cat) in [
+            Category::Appearance,
+            Category::Editor,
+            Category::Markdown,
+            Category::Typst,
+            Category::Latex,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (label, icon) = cat.info();
+            if i == 0 || i == 2 {
+                nav = nav.child(
+                    div()
+                        .mt(px(if i == 0 { 6. } else { 22. }))
+                        .mb_1()
+                        .pl_3()
+                        .text_xs()
+                        .text_color(self.muted_ink())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.tr(if i == 0 { "工作区" } else { "文档格式" })),
+                );
+            }
+            let selected = self.category == cat;
+            let tint = self.tint();
+            let accent = s.accent();
+            nav = nav.child(
+                row()
+                    .id(("settings-page", i))
+                    .debug_selector(move || format!("nav-{i}").into())
+                    .h(px(39.))
+                    .gap_3()
+                    .rounded(px(8.))
+                    .px_3()
+                    .cursor_pointer()
+                    .when(selected, |v| v.bg(tint).font_weight(FontWeight::SEMIBOLD))
+                    .hover(move |v| v.bg(tint))
+                    .child(glyph(
+                        icon,
+                        19.,
+                        if selected { accent } else { self.muted_ink() },
+                    ))
+                    .child(self.tr(label))
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.handle(Command::Category(cat), w, cx)),
+                    ),
+            );
+        }
+        let page = match self.category {
+            Category::Appearance => self.appearance_page(cx),
+            Category::Editor => self.editor_page(cx),
+            Category::Markdown => column()
+                .gap_5()
+                .flex_shrink_0()
+                .child(self.section("正文排版", self.font_row(Family::Markdown, cx)))
+                .child(
+                    self.section(
+                        "预览与导出",
+                        self.block().child(
+                            self.field("纸张尺寸", "适用于 Markdown 预览与导出的 PDF。")
+                                .child(self.tag("A4   210 × 297 mm".into())),
+                        ),
+                    ),
+                ),
+            Category::Typst => self.typst_page(cx),
+            Category::Latex => self.latex_page(cx),
+        };
+        let content = column()
+            .debug_selector(|| "pref-detail".into())
+            .w_full()
+            .max_w(px(784.))
+            .flex_shrink_0()
+            .px(px(32.))
+            .py(px(26.))
+            .gap_5()
+            .child(
+                div()
+                    .text_size(px(24.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(self.tr(self.category.info().0)),
+            )
+            .child(page);
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .track_focus(&self.settings_focus)
+            .id("settings-panel")
+            .on_key_down(cx.listener(|app, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "escape" {
+                    if app.font_list.take().is_some() {
+                        cx.notify();
+                    } else {
+                        app.handle(Command::Preferences, w, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            }))
+            .child(nav)
+            .child(
+                column()
+                    .id(("pref-scroll", self.category as usize))
+                    .flex_1()
+                    .items_center()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .child(content),
+            )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Category;
+    use crate::{settings::Appearance, Command, Root, Workspace};
+    use gpui::{px, size, AppContext, TestAppContext};
+
+    #[gpui::test]
+    fn preferences_layout_and_cancel(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.simulate_resize(size(px(940.), px(580.)));
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.settings.appearance = Appearance::Light;
+                app.handle(Command::Preferences, w, cx);
+                app.handle(Command::Language(true), w, cx);
+                app.draft.ui_size = 18;
+            })
+        });
+        cx.run_until_parked();
+        let nav = cx.debug_bounds("pref-nav").unwrap();
+        let detail = cx.debug_bounds("pref-detail").unwrap();
+        assert!(
+            nav.right() <= detail.left() && detail.right() <= px(940.),
+            "{nav:?} {detail:?}"
+        );
+        let dark = cx.debug_bounds("mode-1").unwrap();
+        assert!(
+            dark.size.width > px(120.) && dark.size.height > px(72.),
+            "{dark:?}"
+        );
+        cx.simulate_click(dark.center(), Default::default());
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert!(app.draft.dark());
+            assert!(!app.settings.dark());
+            assert_eq!(app.tr("应用"), "Apply");
+        });
+        for (name, page) in [
+            ("nav-1", Category::Editor),
+            ("nav-2", Category::Markdown),
+            ("nav-3", Category::Typst),
+            ("nav-4", Category::Latex),
+        ] {
+            let target = cx.debug_bounds(name).unwrap().center();
+            cx.simulate_click(target, Default::default());
+            cx.update(|_, cx| assert!(view.read(cx).category == page));
+        }
+        cx.simulate_keystrokes("escape");
+        cx.update(|_, cx| {
+            assert!(!view.read(cx).preferences);
+            assert!(!view.read(cx).settings.dark());
+        });
+    }
+}

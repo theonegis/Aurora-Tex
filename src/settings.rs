@@ -15,10 +15,22 @@ pub const THEMES: [(&str, u32); 9] = [
     ("墨", 0x22232c),
 ];
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    Light,
+    Dark,
+    #[default]
+    System,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub theme: usize,
+    pub appearance: Appearance,
+    #[serde(skip)]
+    pub system_dark: bool,
     pub english: bool,
     pub line_numbers: bool,
     pub wrap: bool,
@@ -39,6 +51,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: 4,
+            appearance: Appearance::System,
+            system_dark: false,
             english: false,
             line_numbers: true,
             wrap: true,
@@ -63,6 +77,16 @@ impl Settings {
     }
     fn parse(data: &[u8]) -> Self {
         let mut s: Self = serde_json::from_slice(data).unwrap_or_default();
+        // Existing installations selected dark mode via the ninth swatch.
+        if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(data) {
+            if map.contains_key("theme") && !map.contains_key("appearance") {
+                s.appearance = if s.theme == 8 {
+                    Appearance::Dark
+                } else {
+                    Appearance::Light
+                };
+            }
+        }
         if s.theme >= THEMES.len() {
             s.theme = 4;
         }
@@ -85,11 +109,15 @@ impl Settings {
         crate::write_atomic(&path, &serde_json::to_vec_pretty(self)?)
     }
     pub fn dark(&self) -> bool {
-        self.theme == 8
+        self.appearance == Appearance::Dark
+            || self.appearance == Appearance::System && self.system_dark
     }
     pub fn accent(&self) -> gpui::Rgba {
         rgb(if self.dark() {
-            0x5fd0bf
+            [
+                0xff8e97, 0xffad69, 0xe9c462, 0x74d6a3, 0x70cbd3, 0x8cb8ff, 0xafa8ff, 0xc9a1ff,
+                0xbac9dd,
+            ][self.theme]
         } else {
             THEMES[self.theme].1
         })
@@ -106,6 +134,18 @@ impl Settings {
             cx,
         );
         let t = Theme::global_mut(cx);
+        if self.dark() {
+            t.colors.background = rgb(0x303947).into();
+            let style = &mut std::sync::Arc::make_mut(&mut t.highlight_theme).style;
+            style.editor_background = Some(rgb(0x303947).into());
+            style.editor_foreground = Some(rgb(0xe9eff7).into());
+            style.editor_active_line = Some(rgb(0x374354).into());
+            t.colors.foreground = rgb(0xe9eff7).into();
+            t.colors.muted_foreground = rgb(0xb0bfd1).into();
+            t.colors.border = rgb(0x465265).into();
+            t.colors.popover = rgb(0x343e4d).into();
+            t.colors.input = rgb(0x546378).into();
+        }
         t.colors.primary = self.accent().into();
         t.colors.caret = self.accent().into();
         t.colors.ring = self.accent().into();
@@ -127,4 +167,21 @@ fn preferences() {
     assert_eq!(Settings::parse(b"{}").spaces, 2);
     assert_eq!(Settings::parse(b"{}").delay, 30);
     assert_eq!(Settings::parse(br#"{"theme":999,"ui_size":2}"#).ui_size, 12);
+}
+
+#[test]
+fn independent_appearance() {
+    let mut s = Settings::parse(br#"{"theme":8}"#);
+    assert!(s.dark());
+    s.appearance = Appearance::System;
+    assert!(!s.dark());
+    s.system_dark = true;
+    assert!(s.dark());
+    s.appearance = Appearance::Light;
+    assert!(!s.dark());
+    s.theme = 3;
+    s.appearance = Appearance::Dark;
+    assert!(s.dark());
+    let restored = Settings::parse(&serde_json::to_vec(&s).unwrap());
+    assert!(restored.dark() && !restored.system_dark);
 }

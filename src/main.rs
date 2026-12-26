@@ -8,6 +8,7 @@ mod icons;
 mod issues;
 mod language;
 mod math;
+mod preferences;
 mod project;
 mod sidebar;
 mod system_typst;
@@ -98,6 +99,7 @@ enum Command {
     Build,
     Export,
     Preferences,
+    Category(preferences::Category),
     Theme(usize),
     Size(Family, i8),
     FontList(Family),
@@ -106,7 +108,8 @@ enum Command {
     Zoom(i32),
     NewMenu,
     Mode(bool),
-    Delay,
+    ApplySettings,
+    Appearance(settings::Appearance),
     Clean,
 }
 struct Workspace {
@@ -125,8 +128,11 @@ struct Workspace {
     panels: [bool; 3],
     rename: Option<(Entity<InputState>, Subscription)>,
     settings: Settings,
+    draft: Settings,
     fonts: Vec<String>,
     font_list: Option<Family>,
+    category: preferences::Category,
+    settings_focus: FocusHandle,
     preferences: bool,
     new_menu: bool,
     distributions: Vec<(PathBuf, PathBuf, Vec<&'static str>)>,
@@ -162,7 +168,24 @@ impl Workspace {
         (editor, sub)
     }
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = Settings::load();
+        let mut settings = Settings::load();
+        settings.system_dark = matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        );
+        cx.observe_window_appearance(window, |app, w, cx| {
+            let dark = matches!(
+                w.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            );
+            app.settings.system_dark = dark;
+            app.draft.system_dark = dark;
+            if app.style_settings().appearance == settings::Appearance::System {
+                app.style_settings().apply(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         settings.apply(cx);
         let mut fonts = cx.text_system().all_font_names();
         fonts.sort();
@@ -197,9 +220,12 @@ impl Workspace {
             tab: Tab::Outline,
             panels: [true, true, true],
             rename: None,
+            draft: settings.clone(),
             settings,
             fonts,
             font_list: None,
+            category: preferences::Category::Appearance,
+            settings_focus: cx.focus_handle(),
             preferences: false,
             new_menu: false,
             distributions,
@@ -436,8 +462,12 @@ impl Workspace {
         .detach();
     }
     fn handle(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
+        let was_open = self.preferences;
         if let Err(e) = self.run(cmd, w, cx) {
             self.status = format!("{e:#}");
+        }
+        if was_open && !self.preferences && !matches!(cmd, Command::ApplySettings) {
+            self.settings.apply(cx);
         }
         cx.notify();
     }
@@ -445,24 +475,26 @@ impl Workspace {
         use Command::*;
         self.new_menu = matches!(cmd, NewMenu) && !self.new_menu;
         match cmd {
-            LinkedScroll => {
-                self.settings.linked_scroll = !self.settings.linked_scroll;
-                self.active.linked.last_reset();
-                for d in &mut self.others {
-                    d.linked.last_reset();
-                }
-                self.settings.save()?;
-            }
+            LinkedScroll => self.draft.linked_scroll = !self.draft.linked_scroll,
             SelectDoc(id) => self.select_doc(id, w, cx),
             CloseDoc(id) => self.close_doc(id, w, cx),
-            Lines | Wrap | Guides | Spaces(_) => {
-                self.configure_editor(cmd, w, cx)?;
-                self.settings.save()?;
+            Lines => self.draft.line_numbers = !self.draft.line_numbers,
+            Wrap => self.draft.wrap = !self.draft.wrap,
+            Guides => self.draft.guides = !self.draft.guides,
+            Spaces(n) => {
+                self.draft.spaces = self
+                    .draft
+                    .spaces
+                    .saturating_add_signed(n as isize)
+                    .clamp(1, 8)
             }
             Language(english) => {
-                self.settings.english = english;
-                self.settings.apply(cx);
-                self.settings.save()?;
+                self.draft.english = english;
+                self.draft.apply(cx);
+            }
+            Appearance(mode) => {
+                self.draft.appearance = mode;
+                self.draft.apply(cx);
             }
             Typst(_) | BrowseTypst => {
                 if matches!(cmd, BrowseTypst) {
@@ -472,14 +504,12 @@ impl Workspace {
                     self.typst_version = system_typst::version(&file)?;
                     self.typst_path = Some(file);
                 }
-                self.settings.typst_cli = if matches!(cmd, Typst(false)) {
+                self.draft.typst_cli = if matches!(cmd, Typst(false)) {
                     None
                 } else {
                     anyhow::ensure!(!self.typst_version.is_empty(), "请选择有效的 Typst 程序");
                     self.typst_path.clone()
                 };
-                self.settings.save()?;
-                self.refresh_format(Format::Typst, true, cx);
             }
             Math => {
                 self.math_open = !self.math_open;
@@ -620,24 +650,28 @@ impl Workspace {
                 self.rename = None;
                 self.editor.read(cx).focus_handle(cx).focus(w);
             }
+            Mode(auto) if self.preferences => self.draft.latex_auto = auto,
             Mode(auto) => {
                 self.settings.latex_auto = auto;
                 self.refresh_format(Format::Latex, false, cx);
                 self.settings.save()?;
             }
-            Delay => {
-                let value = self.delay_input.read(cx).value();
-                let delay = value
+            ApplySettings => {
+                let Some(delay) = self
+                    .delay_input
+                    .read(cx)
+                    .value()
                     .parse::<u16>()
                     .ok()
                     .filter(|v| (1..=3600).contains(v))
-                    .ok_or_else(|| anyhow::anyhow!("请输入 1 到 3600 秒"))?;
-                self.settings.delay = delay;
-                self.settings.save()?;
-                if self.settings.latex_auto {
-                    self.refresh_format(Format::Latex, false, cx);
-                }
-                self.status = format!("自动编译延迟已设为 {delay} 秒");
+                else {
+                    self.category = preferences::Category::Latex;
+                    self.delay_input.read(cx).focus_handle(cx).focus(w);
+                    anyhow::bail!("请输入 1 到 3600 秒");
+                };
+                self.draft.delay = delay;
+                self.draft.save()?;
+                self.install_draft(w, cx);
             }
             Clean => {
                 anyhow::ensure!(
@@ -706,10 +740,35 @@ impl Workspace {
                     self.status = "PDF 已导出".into();
                 }
             }
+            Category(page) => {
+                self.category = page;
+                self.font_list = None;
+                self.settings_focus.focus(w);
+            }
             Preferences => {
                 self.preferences = !self.preferences;
                 if self.preferences {
+                    self.draft = self.settings.clone();
+                    let detected = self
+                        .settings
+                        .typst_cli
+                        .clone()
+                        .or_else(system_typst::detect);
+                    if detected != self.typst_path || self.typst_version.is_empty() {
+                        self.typst_version = detected
+                            .as_deref()
+                            .and_then(|p| system_typst::version(p).ok())
+                            .unwrap_or_default();
+                        self.typst_path = detected;
+                    }
+                    self.delay_input.update(cx, |input, cx| {
+                        input.set_value(self.settings.delay.to_string(), w, cx)
+                    });
+                    self.math_open = false;
+                    self.settings_focus.focus(w);
                     self.distributions = engine::distributions();
+                } else if self.panels[1] {
+                    self.editor.read(cx).focus_handle(cx).focus(w);
                 }
                 self.font_list = None;
             }
@@ -731,7 +790,7 @@ impl Workspace {
             }
             Zoom(d) => self.zoom = (self.zoom + d).clamp(50, 220),
             Theme(_) | Size(..) | Font(..) => {
-                let s = &mut self.settings;
+                let s = &mut self.draft;
                 match cmd {
                     Theme(i) => {
                         s.theme = i;
@@ -756,10 +815,6 @@ impl Workspace {
                         s.markdown_size = s.markdown_size.saturating_add_signed(d).clamp(8, 40)
                     }
                     _ => unreachable!(),
-                }
-                s.save()?;
-                if matches!(cmd, Size(Family::Markdown, _) | Font(Family::Markdown, _)) {
-                    self.refresh_format(Format::Markdown, true, cx);
                 }
             }
         }

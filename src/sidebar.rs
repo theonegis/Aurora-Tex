@@ -23,9 +23,9 @@ pub enum Panel {
 impl Format {
     pub fn badge(self) -> Svg {
         let (path, color) = match self {
-            Self::Markdown => ("markdown", 0x448ad2),
-            Self::Typst => ("typst", 0x219b96),
-            Self::Latex => ("latex", 0x9270d9),
+            Self::Markdown => ("simple/markdown", 0x448ad2),
+            Self::Typst => ("simple/typst", 0x219b96),
+            Self::Latex => ("simple/latex", 0x9270d9),
         };
         glyph(path, 21., rgb(color))
     }
@@ -191,7 +191,7 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .bg(rgb(if self.settings.dark() {
-                0x20222c
+                0x2b3441
             } else {
                 0xf7f9fb
             }))

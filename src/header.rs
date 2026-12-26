@@ -2,7 +2,7 @@ use crate::Workspace;
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::tooltip::Tooltip;
 
-pub const HEIGHT: f32 = 46.;
+pub const HEIGHT: f32 = 42.;
 
 // GPUI paints an SVG only when its own style supplies a mask color.
 pub fn glyph(path: &'static str, size: f32, color: Rgba) -> Svg {
@@ -79,7 +79,7 @@ impl Workspace {
         use WindowControlArea::*;
         let windows = chrome == Chrome::Windows;
         let ink = self.icon_ink();
-        let accent = self.settings.accent();
+        let accent = self.style_settings().accent();
         let middle = if maximized {
             ("icons/window-restore.svg", "还原")
         } else {
@@ -139,7 +139,7 @@ impl Workspace {
         controls
     }
     pub fn icon_ink(&self) -> Rgba {
-        rgb(if self.settings.dark() {
+        rgb(if self.style_settings().dark() {
             0xe0e7f0
         } else {
             0x34495e
@@ -160,11 +160,6 @@ mod tests {
         for path in [
             "icons/plus.svg",
             "icons/folder-open.svg",
-            "markdown",
-            "latex",
-            "typst",
-            "formula",
-            "editor",
             "icons/replace.svg",
             "icons/star-off.svg",
             "icons/star.svg",
@@ -177,12 +172,7 @@ mod tests {
             "icons/close.svg",
             "icons/info.svg",
             "icons/circle-check.svg",
-            "save",
-            "save-as",
-            "clean",
-            "run",
             "icons/loader-circle.svg",
-            "export",
             "icons/settings.svg",
             "icons/chevron-left.svg",
             "icons/chevron-right.svg",
@@ -192,7 +182,10 @@ mod tests {
             "icons/window-maximize.svg",
             "icons/window-restore.svg",
             "icons/window-close.svg",
-        ] {
+        ]
+        .into_iter()
+        .chain(crate::icons::ICONS.iter().map(|(name, _)| *name))
+        {
             let bytes = Assets.load(path).unwrap().unwrap();
             let tree = usvg::Tree::from_data(&bytes, &usvg::Options::default()).unwrap();
             let mut pixmap = tiny_skia::Pixmap::new(20, 20).unwrap();
@@ -227,6 +220,10 @@ mod tests {
                 });
                 Root::new(view, w, cx)
             });
+            cx.simulate_resize(gpui::size(px(940.), px(580.)));
+            cx.run_until_parked();
+            let files = cx.debug_bounds("file-group").unwrap();
+            assert!(files.size.width <= px(128.) && files.size.height <= px(34.));
             let header = cx.debug_bounds("header").unwrap();
             assert_eq!(header.size.height, px(HEIGHT));
             let gap = cx.debug_bounds("header-space").unwrap();

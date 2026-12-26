@@ -19,14 +19,32 @@ pub fn detect() -> Option<PathBuf> {
             .filter(|p| p.is_file())
     })
 }
+pub fn bundled_version() -> String {
+    use typst::foundations::{sys, Value};
+    let system = sys::module(Default::default());
+    match system.field("version", ()) {
+        Ok(Value::Version(v)) => v.to_string(),
+        _ => String::new(),
+    }
+}
+fn parse_version(output: &str) -> Option<&str> {
+    let mut words = output.split_whitespace();
+    if words.next()? != "typst" {
+        return None;
+    }
+    let version = words.next()?;
+    let core = version.split(['-', '+']).next()?;
+    if core.split('.').count() != 3 || !core.split('.').all(|v| v.parse::<u32>().is_ok()) {
+        return None;
+    }
+    Some(version)
+}
 pub fn version(path: &Path) -> Result<String> {
     let out = Command::new(path).arg("--version").output()?;
-    let value = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    anyhow::ensure!(
-        out.status.success() && value.starts_with("typst "),
-        "请选择有效的 Typst 程序"
-    );
-    Ok(value)
+    anyhow::ensure!(out.status.success(), "请选择有效的 Typst 程序");
+    parse_version(&String::from_utf8_lossy(&out.stdout))
+        .map(str::to_owned)
+        .context("请选择有效的 Typst 程序")
 }
 pub fn compile(exe: &Path, source: &str, path: Option<&Path>) -> Result<Output> {
     let temp = tempfile::tempdir()?;
@@ -103,9 +121,24 @@ pub fn compile(exe: &Path, source: &str, path: Option<&Path>) -> Result<Output> 
 #[ignore = "requires system Typst"]
 fn external() {
     let exe = detect().unwrap();
-    assert!(version(&exe).unwrap().starts_with("typst "));
+    assert!(!version(&exe).unwrap().contains(' '));
     let out = compile(&exe, "= 你好\n#pagebreak()\n第二页", None).unwrap();
     assert_eq!(out.pages.len(), 2);
     assert!(out.pdf.starts_with(b"%PDF"));
     assert!(compile(&exe, "#bad()", None).is_err());
+}
+
+#[test]
+fn version_labels() {
+    assert_eq!(
+        parse_version("typst 0.15.1 (unknown commit)"),
+        Some("0.15.1")
+    );
+    assert_eq!(
+        parse_version("typst 0.14.0-rc.1 (abcdef)"),
+        Some("0.14.0-rc.1")
+    );
+    assert!(parse_version("typst something").is_none());
+    assert!(parse_version("other 0.1.0").is_none());
+    assert!(!bundled_version().is_empty());
 }

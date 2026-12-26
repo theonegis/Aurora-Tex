@@ -18,7 +18,8 @@ use super::{InputState, LastLayout, mode::InputMode};
 
 const BOTTOM_MARGIN_ROWS: usize = 3;
 pub(super) const RIGHT_MARGIN: Pixels = px(10.);
-pub(super) const LINE_NUMBER_RIGHT_MARGIN: Pixels = px(10.);
+// AuroraTex: leave a readable gap between the compact gutter and source.
+pub(super) const LINE_NUMBER_RIGHT_MARGIN: Pixels = px(15.);
 
 pub(super) struct TextElement {
     pub(crate) state: Entity<InputState>,
@@ -528,16 +529,12 @@ impl TextElement {
         window: &mut Window,
     ) -> (Pixels, usize) {
         let total_lines = text.lines_len();
-        let line_number_len = match total_lines {
-            0..=9999 => 5,
-            10000..=99999 => 6,
-            100000..=999999 => 7,
-            _ => 8,
-        };
+        // Reserve two digits in small documents and grow at decimal boundaries.
+        let line_number_len = (total_lines.max(1).ilog10() as usize + 1).max(2);
 
         let line_number_width = if state.mode.line_number() {
             let empty_line_number = window.text_system().shape_line(
-                "+".repeat(line_number_len).into(),
+                "0".repeat(line_number_len).into(),
                 font_size,
                 &[TextRun {
                     len: line_number_len,

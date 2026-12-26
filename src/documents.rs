@@ -205,33 +205,37 @@ impl Workspace {
         self.others.retain(|d| d.id != id);
         self.focus_document(w, cx);
     }
-    pub fn configure_editor(
-        &mut self,
-        cmd: Command,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> anyhow::Result<()> {
-        let s = &mut self.settings;
-        match cmd {
-            Command::Lines => s.line_numbers = !s.line_numbers,
-            Command::Wrap => s.wrap = !s.wrap,
-            Command::Guides => s.guides = !s.guides,
-            Command::Spaces(n) => s.spaces = s.spaces.saturating_add_signed(n as isize).clamp(1, 8),
-            _ => unreachable!(),
-        }
-        for doc in self.documents() {
+    pub fn install_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.settings, self.draft.clone());
+        self.preferences = false;
+        self.font_list = None;
+        self.settings.apply(cx);
+        for doc in std::iter::once(&mut self.active).chain(&mut self.others) {
+            doc.linked.last_reset();
             let s = &self.settings;
-            doc.editor.update(cx, |input, cx| match cmd {
-                Command::Lines => input.set_line_number(s.line_numbers, w, cx),
-                Command::Wrap => input.set_soft_wrap(s.wrap, w, cx),
-                Command::Guides => input.set_indent_guides(s.guides, w, cx),
-                _ => {
-                    input.set_tab_width(s.spaces);
-                    cx.notify();
+            doc.editor.update(cx, |input, cx| {
+                input.set_line_number(s.line_numbers, w, cx);
+                if s.wrap != old.wrap {
+                    input.set_soft_wrap(s.wrap, w, cx);
                 }
+                input.set_indent_guides(s.guides, w, cx);
+                input.set_tab_width(s.spaces);
             });
         }
-        Ok(())
+        if self.panels[1] {
+            self.editor.read(cx).focus_handle(cx).focus(w);
+        }
+        if old.typst_cli != self.settings.typst_cli {
+            self.refresh_format(Format::Typst, true, cx);
+        }
+        if old.markdown != self.settings.markdown
+            || old.markdown_size != self.settings.markdown_size
+        {
+            self.refresh_format(Format::Markdown, true, cx);
+        }
+        if old.latex_auto != self.settings.latex_auto || old.delay != self.settings.delay {
+            self.refresh_format(Format::Latex, false, cx);
+        }
     }
 }
 
@@ -262,7 +266,9 @@ mod tests {
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
                 assert_eq!(app.editor.read(cx).value().as_str(), "  ");
-                app.configure_editor(Command::Spaces(2), w, cx).unwrap();
+                app.handle(Command::Preferences, w, cx);
+                app.handle(Command::Spaces(2), w, cx);
+                app.install_draft(w, cx);
             })
         });
         cx.simulate_keystrokes("tab");
@@ -329,6 +335,7 @@ mod tests {
                 app.settings.english = true;
                 assert_eq!(app.tr(app.build_state().1), "Build warning");
                 app.settings.spaces = 2;
+                app.handle(Command::Preferences, w, cx);
                 for cmd in [
                     Command::Lines,
                     Command::Guides,
@@ -336,8 +343,10 @@ mod tests {
                     Command::Wrap,
                     Command::Spaces(2),
                 ] {
-                    app.configure_editor(cmd, w, cx).unwrap();
+                    app.handle(cmd, w, cx);
                 }
+                assert_eq!(app.settings.spaces, 2);
+                app.install_draft(w, cx);
                 assert_eq!(app.settings.spaces, 4);
                 assert_eq!(app.editor.read(cx).value().as_str(), "# 你好\n\n## 世界");
                 app.handle(Command::Rename, w, cx);
