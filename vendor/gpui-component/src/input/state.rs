@@ -2035,6 +2035,9 @@ impl EntityInputHandler for InputState {
             return;
         }
 
+        // Preedit owns Enter and the arrow keys until the IME commits or cancels.
+        self.hide_context_menu(cx);
+        self.clear_inline_completion(cx);
         self.lsp.reset();
 
         let range = range_utf16
@@ -2076,8 +2079,14 @@ impl EntityInputHandler for InputState {
             self.ime_marked_range = Some((range.start..range.start + new_text.len()).into());
             self.selected_range = new_selected_range_utf16
                 .as_ref()
-                .map(|range_utf16| self.range_from_utf16(range_utf16))
-                .map(|new_range| new_range.start + range.start..new_range.end + range.end)
+                .map(|selection| {
+                    // Selection offsets are relative to the replacement, not the
+                    // entire buffer or the previous (possibly longer) preedit.
+                    let marked = Rope::from(new_text);
+                    let start = marked.offset_utf16_to_offset(selection.start);
+                    let end = marked.offset_utf16_to_offset(selection.end);
+                    range.start + start..range.start + end
+                })
                 .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len())
                 .into();
         }
@@ -2131,9 +2140,11 @@ impl EntityInputHandler for InputState {
             y_offset += line.size(line_height).height;
         }
 
-        let start_origin = start_origin.unwrap_or_default();
-        let mut end_origin = end_origin.unwrap_or_default();
-        // Ensure at same line.
+        let start_origin = start_origin?;
+        let mut end_origin = end_origin.unwrap_or(start_origin);
+        // Wayland requests a collapsed range. Keep the candidate rectangle
+        // non-empty even when its end wraps back to the next visual line.
+        end_origin.x = end_origin.x.max(start_origin.x + px(1.));
         end_origin.y = start_origin.y;
 
         Some(Bounds::from_corners(

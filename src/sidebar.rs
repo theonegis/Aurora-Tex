@@ -49,13 +49,21 @@ impl Workspace {
             .and_then(|s| s.to_str())
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{}.{}", self.tr("未命名"), self.format.info().1));
-        let input = cx.new(|cx| InputState::new(w, cx).default_value(name));
+        let stem = Path::new(&name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map_or(name.len(), str::len);
+        let input = cx.new(|cx| {
+            InputState::new(w, cx)
+                .default_value(name)
+                .validate(|s, _| !s.contains(['\r', '\n']))
+        });
         let sub = cx.subscribe_in(&input, w, |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 app.handle(Command::CommitName, w, cx);
             }
         });
-        input.read(cx).focus_handle(cx).focus(w);
+        input.update(cx, |e, cx| e.select_bytes(0..stem, w, cx));
         self.rename = Some((input, sub));
     }
     pub fn name_bar(&self, cx: &Context<Self>) -> Div {
@@ -78,6 +86,7 @@ impl Workspace {
                 ))
                 .child(self.icon("phosphor-regular/x", "取消", Command::CancelName, cx));
         }
+        let close_tip = self.tr("关闭标签");
         let mut docs: Vec<_> = self.documents().collect();
         docs.sort_by_key(|d| d.id);
         let accent = self.settings.accent();
@@ -145,6 +154,9 @@ impl Workspace {
                     .child(
                         row()
                             .id(("close-doc", id))
+                            .tooltip(move |w, cx| {
+                                gpui_component::tooltip::Tooltip::new(close_tip).build(w, cx)
+                            })
                             .size(px(20.))
                             .justify_center()
                             .rounded_md()
@@ -173,34 +185,37 @@ impl Workspace {
                 .child(glyph(path, 28., self.muted_ink()))
                 .child(self.tr(message))
         };
-        let mut tabs = row()
+        let strip = row()
             .debug_selector(|| "sidebar-strip".into())
             .h(px(workbench::STRIP))
-            .px_1()
-            .gap(px(2.))
-            .bg(self.surface())
+            .justify_center()
+            .bg(self.well())
             .flex_shrink_0()
             .border_b_1()
             .border_color(self.line());
-        for (i, (kind, label, icon)) in [
-            (Tab::Outline, "目录", "phosphor-regular/tree-structure"),
-            (Tab::Files, "文件", "phosphor-regular/folder-open"),
-            (Tab::Search, "搜索", "phosphor-regular/magnifying-glass"),
-            (Tab::Library, "文献", "phosphor-regular/book-open"),
-            (Tab::Issues, "问题", "phosphor-regular/warning-circle"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let selected = kind == self.tab;
-            let ink = if selected { accent } else { self.muted_ink() };
-            tabs = tabs.child(
+        let tabs = self.joined(
+            28.,
+            [
+                (Tab::Outline, "目录", "phosphor-regular/tree-structure"),
+                (Tab::Files, "文件", "phosphor-regular/folder-open"),
+                (Tab::Search, "搜索", "phosphor-regular/magnifying-glass"),
+                (Tab::Library, "文献", "phosphor-regular/book-open"),
+                (Tab::Issues, "问题", "phosphor-regular/warning-circle"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (kind, label, icon))| {
+                let selected = kind == self.tab;
+                let ink = if selected {
+                    self.settings.header_accent()
+                } else {
+                    self.muted_ink()
+                };
                 row()
                     .id(("tab", i))
                     .gap(px(4.))
-                    .h(px(28.))
-                    .when(selected, |v| v.flex_1())
-                    .when(!selected, |v| v.w(px(31.)).flex_shrink_0())
+                    .w(px(44.))
+                    .debug_selector(move || format!("side-tab-{i}").into())
                     .justify_center()
                     .rounded_md()
                     .text_size(px(12.))
@@ -208,8 +223,8 @@ impl Workspace {
                     .cursor_pointer()
                     .when(selected, |d| d.bg(tint).font_weight(FontWeight::SEMIBOLD))
                     .hover(move |d| d.bg(tint))
-                    .child(glyph(icon, 16., ink))
-                    .when(selected, |v| v.child(self.tr(label)))
+                    .active(move |d| d.bg(Rgba { a: 0.23, ..tint }))
+                    .child(glyph(icon, 17., ink))
                     .tooltip({
                         let tip = self.tr(label);
                         move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
@@ -225,9 +240,9 @@ impl Workspace {
                     })
                     .on_click(
                         cx.listener(move |app, _, w, cx| app.handle(Command::Tab(kind), w, cx)),
-                    ),
-            );
-        }
+                    )
+            }),
+        );
         let mut list = div()
             .id(("sidebar", self.tab as usize))
             .overflow_y_scroll()
@@ -246,7 +261,7 @@ impl Workspace {
             }))
             .border_r_1()
             .border_color(self.line())
-            .child(tabs);
+            .child(strip.child(tabs));
         match self.tab {
             Tab::Search => return pane.child(self.search_panel(cx)),
             Tab::Library => return pane.child(self.library_panel(cx)),

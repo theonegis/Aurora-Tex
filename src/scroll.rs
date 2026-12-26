@@ -16,6 +16,11 @@ pub struct Linked {
     pub go: Option<usize>,
 }
 impl Linked {
+    pub fn can_reveal(&self, path: Option<&Path>) -> bool {
+        self.anchors
+            .iter()
+            .any(|a| a.file.is_none() || a.file.as_deref() == path)
+    }
     pub fn last_reset(&mut self) {
         self.last = None;
     }

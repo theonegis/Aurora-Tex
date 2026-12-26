@@ -26,6 +26,7 @@ mod scroll;
 mod settings;
 mod syntax;
 mod templates;
+mod toolbar;
 mod typeset;
 mod view;
 mod workbench;
@@ -46,6 +47,7 @@ use std::{
 actions!(
     aurora,
     [
+        NewDocument,
         Open,
         Save,
         Build,
@@ -169,6 +171,7 @@ struct Workspace {
     about_detail: Option<preferences::AboutDetail>,
     sample: preferences::Sample,
     settings_focus: FocusHandle,
+    settings_notice: Option<String>,
     workspace_focus: FocusHandle,
     preferences: bool,
     new_menu: bool,
@@ -285,6 +288,7 @@ impl Workspace {
             about_detail: None,
             sample: Default::default(),
             settings_focus: cx.focus_handle(),
+            settings_notice: None,
             workspace_focus: cx.focus_handle(),
             preferences: false,
             new_menu: false,
@@ -375,6 +379,11 @@ impl Workspace {
         name: Option<&str>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.editor.read(cx).is_composing(),
+            "{}",
+            self.tr("请先完成输入法选词，再保存文稿")
+        );
         let (label, ext, _) = self.format.info();
         let path = if as_new { None } else { self.path.clone() };
         let Some(mut path) = path.or_else(|| {
@@ -549,8 +558,13 @@ impl Workspace {
         .then(|| self.location(cx));
         self.about_detail = None;
         let was_open = self.preferences;
+        self.settings_notice = None;
         if let Err(e) = self.run(cmd, w, cx) {
-            self.status = format!("{e:#}");
+            if self.preferences {
+                self.settings_notice = Some(format!("{e:#}"));
+            } else {
+                self.status = format!("{e:#}");
+            }
         }
         if let Some(previous) = before {
             self.remember(previous, cx);
@@ -563,20 +577,21 @@ impl Workspace {
     }
     fn run(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
         use Command::*;
-        if self.popup_open()
-            && !matches!(
-                cmd,
-                NewMenu | Templates(_) | New(_) | Math | Insert(_) | SubmitJump
-            )
-        {
+        // A toolbar click can switch popovers in one step. Clicking the current
+        // trigger a second time closes it without disturbing the editor selection.
+        let closing = match cmd {
+            NewMenu => self.new_menu,
+            Math => self.math_open,
+            Engines(_) => self.nav.engines.is_some(),
+            Prompt(page) => self.nav.prompt.as_ref().is_some_and(|p| p.0 == page),
+            _ => false,
+        };
+        if self.popup_open() && !matches!(cmd, SubmitJump | Templates(_) | Insert(_)) {
             self.dismiss(w, cx);
         }
-        self.new_menu = matches!(cmd, Templates(_)) || matches!(cmd, NewMenu) && !self.new_menu;
-        self.nav.templates = if let Templates(format) = cmd {
-            Some(format)
-        } else {
-            None
-        };
+        if closing {
+            return Ok(());
+        }
         match cmd {
             History(forward) => self.navigate(forward, w, cx),
             FocusMode => self.toggle_focus(w, cx),
@@ -841,7 +856,15 @@ impl Workspace {
                     .map_err(|_| anyhow::anyhow!("请等待排版结束"))?;
                 self.status = latex_build::clean(path)?.into();
             }
-            NewMenu | Templates(_) => self.preferences = false,
+            NewMenu | Templates(_) => {
+                self.preferences = false;
+                self.new_menu = true;
+                self.nav.templates = if let Templates(format) = cmd {
+                    Some(format)
+                } else {
+                    None
+                };
+            }
             FromTemplate(format, index) => {
                 let text = templates::source(format, index, &self.fonts);
                 self.load(None, format, text, w, cx);
@@ -1007,6 +1030,7 @@ fn bind_workspace_keys(cx: &mut App) {
         "ctrl"
     };
     cx.bind_keys([
+        KeyBinding::new(&format!("{modifier}-n"), NewDocument, None),
         KeyBinding::new(&format!("{modifier}-shift-f"), ProjectFind, None),
         KeyBinding::new(&format!("{modifier}-shift-j"), RevealPdf, None),
         KeyBinding::new("f8", FocusWriting, None),
@@ -1086,9 +1110,51 @@ mod tests {
                 state.replace_and_mark_text_in_range(None, "zhongwen", None, w, cx);
                 state.replace_text_in_range(None, "中文", w, cx);
                 assert_eq!(state.value().as_str(), "A🌊中文");
+                state.replace_and_mark_text_in_range(None, "中文", Some(1..2), w, cx);
+                assert_eq!(state.selected_text_range(false, w, cx).unwrap().range, 6..7);
                 state.replace_and_mark_text_in_range(None, "x", None, w, cx);
+                assert_eq!(state.marked_text_range(w, cx), Some(5..6));
                 state.replace_and_mark_text_in_range(None, "", None, w, cx);
                 assert_eq!(state.value().as_str(), "A🌊中文");
+            })
+        });
+    }
+    #[gpui::test]
+    fn wayland_preedit_anchor(cx: &mut TestAppContext) {
+        use super::{Root, Workspace};
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.update(|w, cx| {
+            let editor = view.read(cx).editor.clone();
+            editor.update(cx, |s, cx| {
+                s.replace_text_in_range(None, "A🌊", w, cx);
+                s.replace_and_mark_text_in_range(None, "zhong", None, w, cx);
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("preedit.md");
+                fs::write(&path, "原文").unwrap();
+                app.path = Some(path.clone());
+                assert!(app.save(false, None, cx).is_err());
+                assert_eq!(fs::read_to_string(path).unwrap(), "原文");
+                app.editor.update(cx, |s, cx| {
+                    let start = s.marked_text_range(w, cx).unwrap().start;
+                    // GPUI's Wayland backend asks for the start of the preedit.
+                    let bounds = s
+                        .bounds_for_range(start..start, Default::default(), w, cx)
+                        .unwrap();
+                    assert!(bounds.size.width >= gpui::px(1.));
+                    assert!(bounds.size.height > gpui::px(0.));
+                });
             })
         });
     }

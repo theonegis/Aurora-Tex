@@ -14,3 +14,9 @@ whole-buffer replacement in input/state.rs. History::break_group isolates projec
 replacements from adjacent typing. The completion menu consumes its handled keys
 so Enter accepts a suggestion exactly once. Backspacing beyond the trigger hides
 the old menu in input/lsp/completions.rs.
+
+InputState dismisses completions during preedit, converts the IME selection
+within the marked string, and gives a collapsed candidate anchor a nonzero width.
+window_border.rs exports window_content_insets via lib.rs so panels and menus
+use the same per-edge decoration geometry as the root. Tiled edges have no
+resize target. Check these changes when updating GPUI or gpui-component.

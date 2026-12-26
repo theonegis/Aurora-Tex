@@ -1,9 +1,9 @@
 // From:
 // https://github.com/zed-industries/zed/blob/a8afc63a91f6b75528540dcffe73dc8ce0c92ad8/crates/gpui/examples/window_shadow.rs
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder as _, px, AnyElement, App, Bounds, CursorStyle,
-    Decorations, Edges, HitboxBehavior, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, RenderOnce, ResizeEdge, Size, Styled as _, Window,
+    AnyElement, App, Bounds, CursorStyle, Decorations, Edges, HitboxBehavior, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement, Pixels, Point, RenderOnce,
+    ResizeEdge, Size, Styled as _, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::ActiveTheme;
@@ -36,24 +36,24 @@ impl WindowBorder {
 
 /// Get the window paddings.
 pub fn window_paddings(window: &Window) -> Edges<Pixels> {
-    match window.window_decorations() {
-        Decorations::Server => Edges::all(px(0.0)),
-        Decorations::Client { tiling } => {
-            let mut paddings = Edges::all(SHADOW_SIZE);
-            if tiling.top {
-                paddings.top = px(0.0);
-            }
-            if tiling.bottom {
-                paddings.bottom = px(0.0);
-            }
-            if tiling.left {
-                paddings.left = px(0.0);
-            }
-            if tiling.right {
-                paddings.right = px(0.0);
-            }
-            paddings
-        }
+    insets(window.window_decorations(), SHADOW_SIZE)
+}
+
+/// Workspace insets including the border stroke, in logical surface pixels.
+pub fn window_content_insets(window: &Window) -> Edges<Pixels> {
+    insets(window.window_decorations(), SHADOW_SIZE + BORDER_SIZE)
+}
+
+fn insets(decorations: Decorations, margin: Pixels) -> Edges<Pixels> {
+    let Decorations::Client { tiling } = decorations else {
+        return Edges::all(px(0.));
+    };
+    let edge = |tiled: bool| if tiled { px(0.) } else { margin };
+    Edges {
+        top: edge(tiling.top),
+        bottom: edge(tiling.bottom),
+        left: edge(tiling.left),
+        right: edge(tiling.right),
     }
 }
 
@@ -79,17 +79,15 @@ impl RenderOnce for WindowBorder {
                         canvas(
                             |_bounds, window, _| {
                                 window.insert_hitbox(
-                                    Bounds::new(
-                                        point(px(0.0), px(0.0)),
-                                        window.window_bounds().get_bounds().size,
-                                    ),
+                                    Bounds::new(point(px(0.0), px(0.0)), window.viewport_size()),
                                     HitboxBehavior::Normal,
                                 )
                             },
                             move |_bounds, hitbox, window, _| {
                                 let mouse = window.mouse_position();
-                                let size = window.window_bounds().get_bounds().size;
-                                let Some(edge) = resize_edge(mouse, SHADOW_SIZE, size) else {
+                                let size = window.viewport_size();
+                                let Some(edge) = resize_edge(mouse, window_paddings(window), size)
+                                else {
                                     return;
                                 };
                                 window.set_cursor_style(
@@ -125,10 +123,10 @@ impl RenderOnce for WindowBorder {
                     .when(!tiling.left, |div| div.pl(SHADOW_SIZE))
                     .when(!tiling.right, |div| div.pr(SHADOW_SIZE))
                     .on_mouse_down(MouseButton::Left, move |_, window, _| {
-                        let size = window.window_bounds().get_bounds().size;
+                        let size = window.viewport_size();
                         let pos = window.mouse_position();
 
-                        match resize_edge(pos, SHADOW_SIZE, size) {
+                        match resize_edge(pos, window_paddings(window), size) {
                             Some(edge) => window.start_window_resize(edge),
                             None => {}
                         };
@@ -175,25 +173,73 @@ impl RenderOnce for WindowBorder {
     }
 }
 
-fn resize_edge(pos: Point<Pixels>, shadow_size: Pixels, size: Size<Pixels>) -> Option<ResizeEdge> {
-    let edge = if pos.y < shadow_size && pos.x < shadow_size {
-        ResizeEdge::TopLeft
-    } else if pos.y < shadow_size && pos.x > size.width - shadow_size {
-        ResizeEdge::TopRight
-    } else if pos.y < shadow_size {
-        ResizeEdge::Top
-    } else if pos.y > size.height - shadow_size && pos.x < shadow_size {
-        ResizeEdge::BottomLeft
-    } else if pos.y > size.height - shadow_size && pos.x > size.width - shadow_size {
-        ResizeEdge::BottomRight
-    } else if pos.y > size.height - shadow_size {
-        ResizeEdge::Bottom
-    } else if pos.x < shadow_size {
-        ResizeEdge::Left
-    } else if pos.x > size.width - shadow_size {
-        ResizeEdge::Right
-    } else {
+// A tiled edge has no resize gutter. Never turn clicks inside a maximized
+// window (including the title bar controls) into a compositor resize request.
+fn resize_edge(pos: Point<Pixels>, edges: Edges<Pixels>, size: Size<Pixels>) -> Option<ResizeEdge> {
+    if pos.x < px(0.) || pos.y < px(0.) || pos.x >= size.width || pos.y >= size.height {
         return None;
+    }
+    let horizontal = if pos.x < edges.left {
+        -1
+    } else if pos.x >= size.width - edges.right {
+        1
+    } else {
+        0
     };
-    Some(edge)
+    let vertical = if pos.y < edges.top {
+        -1
+    } else if pos.y >= size.height - edges.bottom {
+        1
+    } else {
+        0
+    };
+    use ResizeEdge::*;
+    Some(match (horizontal, vertical) {
+        (-1, -1) => TopLeft,
+        (1, -1) => TopRight,
+        (0, -1) => Top,
+        (-1, 1) => BottomLeft,
+        (1, 1) => BottomRight,
+        (0, 1) => Bottom,
+        (-1, 0) => Left,
+        (1, 0) => Right,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{insets, resize_edge};
+    use gpui::{Decorations, ResizeEdge, Tiling, point, px, size};
+
+    #[test]
+    fn wayland_gutters_follow_the_compositor() {
+        let size = size(px(940.), px(580.));
+        let edge = |tiling, x, y| {
+            resize_edge(
+                point(px(x), px(y)),
+                insets(Decorations::Client { tiling }, px(12.)),
+                size,
+            )
+        };
+        assert_eq!(edge(Tiling::default(), 1., 1.), Some(ResizeEdge::TopLeft));
+        assert_eq!(
+            edge(Tiling::default(), 939., 578.),
+            Some(ResizeEdge::BottomRight)
+        );
+        assert_eq!(edge(Tiling::tiled(), 939., 1.), None);
+        assert_eq!(edge(Tiling::tiled(), 0., 579.), None);
+        let half = Tiling {
+            left: true,
+            top: true,
+            bottom: true,
+            right: false,
+        };
+        assert_eq!(edge(half, 1., 1.), None);
+        assert_eq!(edge(half, 939., 1.), Some(ResizeEdge::Right));
+        assert_eq!(edge(half, 927.5, 2.), None);
+        let content = insets(Decorations::Client { tiling: half }, px(13.));
+        assert_eq!(content.left + content.right, px(13.));
+        assert_eq!(insets(Decorations::Server, px(13.)).right, px(0.));
+    }
 }

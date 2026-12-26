@@ -3,7 +3,17 @@ use crate::view::{column, row, spacer};
 use gpui::prelude::FluentBuilder;
 use gpui_component::{input::Position, tooltip::Tooltip, RopeExt};
 
-pub const STRIP: f32 = 38.;
+// The Linux GPUI root surrounds the workspace with a shadow and a stroke.
+// Pointer positions are surface-relative. All layout below is content-relative.
+fn content_left(w: &Window) -> Pixels {
+    gpui_component::window_content_insets(w).left
+}
+pub fn content_width(w: &Window) -> f32 {
+    let insets = gpui_component::window_content_insets(w);
+    f32::from(w.viewport_size().width - insets.left - insets.right).max(0.)
+}
+
+pub const STRIP: f32 = 40.;
 const DIVIDER: f32 = 6.;
 #[derive(Clone, Copy, PartialEq)]
 pub struct Location {
@@ -157,6 +167,7 @@ impl Workspace {
     }
     pub fn overlay(&self, chrome: header::Chrome, w: &Window, cx: &Context<Self>) -> Div {
         let menu = column()
+            .debug_selector(|| "toolbar-popup".into())
             .rounded(px(11.))
             .shadow_lg()
             .border_1()
@@ -166,7 +177,7 @@ impl Workspace {
             .absolute()
             .top(px(chrome.title_height(w) + header::HEIGHT + 3.));
         let content = if let Some((page, field, _)) = &self.nav.prompt {
-            menu.left(px((f32::from(w.viewport_size().width) - 332.) / 2.))
+            menu.left(px((content_width(w) - 332.) / 2.))
                 .w(px(332.))
                 .p_4()
                 .gap_3()
@@ -191,23 +202,33 @@ impl Workspace {
                         .child(self.button("go", "跳转", Command::SubmitJump, true, cx)),
                 )
         } else if let Some((x, installed)) = &self.nav.engines {
-            let left = (*x - px(110.)).clamp(px(8.), w.viewport_size().width - px(228.));
+            let left = (*x - content_left(w) - px(110.))
+                .clamp(px(8.), px((content_width(w) - 228.).max(8.)));
             self.engine_menu(menu.left(left).w(px(220.)), installed, cx)
         } else if self.math_open {
-            menu.left(px(115.)).w(px(694.)).child(self.math_panel(cx))
+            menu.left(px((content_width(w) - 710.).clamp(8., 160.)))
+                .w(px(694.))
+                .child(self.math_panel(cx))
         } else {
             self.new_document_menu(menu, cx)
         };
         div()
             .absolute()
             .inset_0()
-            .child(div().absolute().inset_0().occlude().on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|app, _, w, cx| {
-                    app.dismiss(w, cx);
-                    cx.notify();
-                }),
-            ))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .top(px(chrome.title_height(w) + header::HEIGHT))
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|app, _, w, cx| {
+                            app.dismiss(w, cx);
+                            cx.notify();
+                        }),
+                    ),
+            )
             .child(content)
     }
     pub fn source_width(&self, w: &Window) -> f32 {
@@ -224,7 +245,7 @@ impl Workspace {
             .round()
     }
     fn available_width(&self, w: &Window) -> f32 {
-        f32::from(w.viewport_size().width) - if self.panels[0] { sidebar::WIDTH } else { 0. }
+        content_width(w) - if self.panels[0] { sidebar::WIDTH } else { 0. }
     }
     pub fn preview_width(&self, w: &Window) -> f32 {
         self.available_width(w) - self.source_width(w) - if self.panels[1] { DIVIDER } else { 0. }
@@ -240,7 +261,7 @@ impl Workspace {
         }
         let space = self.available_width(w) - DIVIDER;
         let left = if self.panels[0] { sidebar::WIDTH } else { 0. };
-        let ratio = (f32::from(e.position.x) - left - DIVIDER / 2.) / space;
+        let ratio = (f32::from(e.position.x - content_left(w)) - left - DIVIDER / 2.) / space;
         self.nav.ratio = Some(if self.nav.reversed { 1. - ratio } else { ratio });
         cx.notify();
     }
@@ -412,8 +433,7 @@ impl Workspace {
             .px_2()
             .justify_between()
             .flex_shrink_0()
-            .rounded_md()
-            .bg(self.well())
+            .when(self.nav.engines.is_some(), |v| v.bg(tint))
             .text_size(px(13.))
             .cursor_pointer()
             .hover(move |v| v.bg(tint))

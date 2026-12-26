@@ -103,43 +103,6 @@ impl Workspace {
                 }),
         )
     }
-    pub fn segments(
-        &self,
-        id: &'static str,
-        items: [(&'static str, Command); 2],
-        second: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let mut bar = row()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(px(8.))
-            .bg(self.well())
-            .flex_shrink_0();
-        for (index, (label, cmd)) in items.into_iter().enumerate() {
-            let selected = second == (index == 1);
-            let tint = self.tint();
-            bar = bar.child(
-                row()
-                    .id((id, index))
-                    .px(px(if id == "compile-mode" { 7. } else { 12. }))
-                    .h(px(26.))
-                    .justify_center()
-                    .rounded(px(6.))
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer()
-                    .when_else(
-                        selected,
-                        |v| v.bg(self.surface()).shadow_sm(),
-                        |v| v.text_color(self.muted_ink()).hover(move |b| b.bg(tint)),
-                    )
-                    .child(self.tr(label))
-                    .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx))),
-            );
-        }
-        bar
-    }
     fn switch(
         &self,
         id: &'static str,
@@ -192,15 +155,19 @@ impl Workspace {
                 .child(glyph(icon, 15., self.icon_ink()))
                 .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
         };
-        row()
-            .gap_0()
-            .border_1()
-            .border_color(self.line())
-            .rounded(px(7.))
-            .flex_shrink_0()
-            .child(key(0, "phosphor-regular/minus", minus))
-            .child(div().w(px(62.)).text_sm().text_center().child(value))
-            .child(key(1, "phosphor-regular/plus", plus))
+        self.joined(
+            32.,
+            [
+                key(0, "phosphor-regular/minus", minus),
+                row()
+                    .id((id, 2usize))
+                    .w(px(62.))
+                    .justify_center()
+                    .text_sm()
+                    .child(value),
+                key(1, "phosphor-regular/plus", plus),
+            ],
+        )
     }
     fn appearance_page(&self, cx: &Context<Self>) -> Div {
         let s = &self.draft;
@@ -640,7 +607,7 @@ impl Workspace {
                     .child(glyph("phosphor-regular/copy", 15., self.muted_ink()))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
-                        app.status = "路径已复制".into();
+                        app.settings_notice = Some("路径已复制".into());
                         cx.notify();
                     })),
             )

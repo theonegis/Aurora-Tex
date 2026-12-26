@@ -130,48 +130,52 @@ impl Workspace {
             .child(tools.border_b_1().border_color(rgba(stroke)))
     }
     // Limit dragging to the blank region, keeping all tool buttons independent.
-    pub fn header_space(&self, chrome: Chrome, cx: &Context<Self>) -> Div {
+    pub fn header_space(&self, chrome: Chrome, window: &Window, cx: &Context<Self>) -> Div {
         div()
             .flex_1()
             .h_full()
             .debug_selector(|| "header-space".into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, _, w, cx| {
+                    if app.popup_open() {
+                        app.dismiss(w, cx);
+                        cx.notify();
+                    }
+                }),
+            )
             .when(chrome == Chrome::Windows, |d| {
                 d.window_control_area(WindowControlArea::Drag)
             })
+            .when(
+                chrome == Chrome::Linux && window.window_controls().window_menu,
+                |v| {
+                    v.on_mouse_down(MouseButton::Right, |event, w, _| {
+                        w.show_window_menu(event.position)
+                    })
+                },
+            )
             .when(chrome == Chrome::Linux, |d| {
                 d.on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|app, event: &MouseDownEvent, w, _| {
                         if event.click_count == 2 {
                             app.header_press = None;
-                            w.zoom_window();
+                            if w.window_controls().maximize {
+                                w.zoom_window();
+                            }
                         } else {
                             app.header_press = Some(event.position);
                         }
                     }),
                 )
-                .on_mouse_move(cx.listener(|app, event: &MouseMoveEvent, w, _| {
-                    if !event.dragging() {
-                        app.header_press = None;
-                        return;
-                    }
-                    if let Some(p) = app.header_press {
-                        if (event.position.x - p.x).abs() + (event.position.y - p.y).abs() > px(4.)
-                        {
-                            app.header_press = None;
-                            w.start_window_move();
-                        }
-                    }
-                }))
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|app, _, _, _| app.header_press = None),
-                )
             })
     }
-    pub fn window_buttons(&self, chrome: Chrome, maximized: bool, cx: &Context<Self>) -> Div {
+    pub fn window_buttons(&self, chrome: Chrome, window: &Window, cx: &Context<Self>) -> Div {
         use WindowControlArea::*;
         let windows = chrome == Chrome::Windows;
+        let maximized = window.is_maximized();
+        let supported = window.window_controls();
         let ink = self.icon_ink();
         let accent = self.style_settings().accent();
         let middle = if maximized {
@@ -189,6 +193,11 @@ impl Workspace {
             (Max, middle.0, middle.1),
             (Close, "icons/window-close.svg", "关闭"),
         ] {
+            if !windows
+                && ((area == Min && !supported.minimize) || (area == Max && !supported.maximize))
+            {
+                continue;
+            }
             let label = self.tr(label);
             let hover = if area == Close {
                 rgb(0xe81123)
