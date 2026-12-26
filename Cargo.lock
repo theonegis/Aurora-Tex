@@ -471,6 +471,7 @@ dependencies = [
  "gpui-component-assets",
  "libc",
  "pulldown-cmark",
+ "resvg",
  "rfd",
  "serde",
  "serde_json",

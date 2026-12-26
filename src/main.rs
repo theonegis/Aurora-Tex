@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod engine;
+mod header;
 mod icons;
 mod latex_build;
 mod markdown;
@@ -60,6 +61,9 @@ enum Command {
     Clean,
 }
 struct Workspace {
+    #[cfg(test)]
+    test_chrome: Option<header::Chrome>,
+    header_press: Option<Point<Pixels>>,
     editor: Entity<InputState>,
     subscription: Subscription,
     format: Format,
@@ -123,6 +127,9 @@ impl Workspace {
                 .validate(|text, _| text.len() <= 4 && text.bytes().all(|b| b.is_ascii_digit()))
         });
         let mut app = Self {
+            #[cfg(test)]
+            test_chrome: None,
+            header_press: None,
             editor,
             subscription,
             format,
@@ -509,6 +516,15 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(940.), px(580.))),
                 app_id: Some("aurora-tex".into()),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("AuroraTex".into()),
+                    appears_transparent: cfg!(any(target_os = "windows", target_os = "linux")),
+                    traffic_light_position: None,
+                }),
+                #[cfg(target_os = "linux")]
+                window_decorations: Some(WindowDecorations::Client),
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
             },
             |w, cx| {

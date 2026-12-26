@@ -1,4 +1,5 @@
 use super::*;
+use crate::header::{glyph, Chrome, HEIGHT};
 use gpui::prelude::FluentBuilder;
 use settings::THEMES;
 
@@ -72,6 +73,8 @@ impl Workspace {
         row()
             .id(path)
             .size(px(34.))
+            .flex_shrink_0()
+            .group("tool-icon")
             .rounded(px(9.))
             .justify_center()
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
@@ -85,7 +88,12 @@ impl Workspace {
                     .active(move |b| b.bg(Rgba { a: 0.28, ..accent }))
                     .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
             })
-            .child(svg().size(px(20.)).path(path))
+            .child(
+                glyph(path, 20., if active { accent } else { self.icon_ink() })
+                    .when(!disabled, |icon| {
+                        icon.group_hover("tool-icon", move |s| s.text_color(accent))
+                    }),
+            )
     }
     fn card(&self, label: &'static str) -> Div {
         let color = rgb(if self.settings.dark() {
@@ -138,11 +146,15 @@ impl Workspace {
             } else {
                 font.clone()
             }))
-            .child(svg().size_4().path(if open {
-                "icons/chevron-up.svg"
-            } else {
-                "icons/chevron-down.svg"
-            }));
+            .child(glyph(
+                if open {
+                    "icons/chevron-up.svg"
+                } else {
+                    "icons/chevron-down.svg"
+                },
+                16.,
+                self.icon_ink(),
+            ));
         let mut block = column().flex_shrink_0().gap_1().child(
             row()
                 .child(div().w(px(60.)).child(label))
@@ -292,19 +304,18 @@ impl Render for Workspace {
             .unwrap_or("未命名");
         let title = format!("{}{}", name, if self.dirty(cx) { "  •" } else { "" });
         let button = |id, label, cmd, active| self.button(id, label, cmd, active, cx);
+        let chrome = Chrome::current(w);
+        #[cfg(test)]
+        let chrome = self.test_chrome.unwrap_or(chrome);
         let toolbar = row()
-            .h(px(56.))
-            .px_4()
+            .debug_selector(|| "header".into())
+            .flex_shrink_0()
+            .h(px(HEIGHT))
+            .pl(px(12.))
+            .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }))
             .bg(rgb(card))
             .border_b_1()
             .border_color(rgb(line))
-            .child(
-                div()
-                    .text_color(s.accent())
-                    .font_weight(FontWeight::BOLD)
-                    .text_lg()
-                    .child("AuroraTex"),
-            )
             .child(self.icon("icons/plus.svg", "新建文稿", Command::NewMenu, cx))
             .child(self.icon(
                 "icons/folder-open.svg",
@@ -336,7 +347,7 @@ impl Render for Workspace {
                 Command::Save(true),
                 cx,
             ))
-            .child(spacer())
+            .child(self.header_space(chrome, cx))
             .when(self.format == Format::Latex, |b| {
                 b.child(
                     row()
@@ -387,7 +398,10 @@ impl Render for Workspace {
                 },
                 Command::Preferences,
                 cx,
-            ));
+            ))
+            .when(chrome != Chrome::Native, |bar| {
+                bar.child(self.window_buttons(chrome, w.is_maximized(), cx))
+            });
         let mut bar = row().px_4().py_2().bg(rgb(card));
         for f in [Format::Markdown, Format::Typst, Format::Latex] {
             bar = bar.child(button(f.info().1, f.info().0, Command::New(f), false));
