@@ -1,0 +1,412 @@
+use super::*;
+use crate::view::{column, row, spacer};
+use gpui::prelude::FluentBuilder;
+use gpui_component::{input::Position, tooltip::Tooltip, RopeExt};
+
+pub const STRIP: f32 = 38.;
+const DIVIDER: f32 = 6.;
+#[derive(Clone, Copy, PartialEq)]
+pub struct Location {
+    document: usize,
+    position: Position,
+}
+#[derive(Default)]
+pub struct Navigation {
+    past: Vec<Location>,
+    future: Vec<Location>,
+    pub prompt: Option<(bool, Entity<InputState>, Subscription)>,
+    pub reversed: bool,
+    pub restore: Option<[bool; 3]>,
+    pub resizing: bool,
+    ratio: Option<f32>,
+}
+impl Workspace {
+    pub fn location(&self, cx: &App) -> Location {
+        Location {
+            document: self.id,
+            position: self.editor.read(cx).cursor_position(),
+        }
+    }
+    pub fn remember(&mut self, before: Location, cx: &App) {
+        if self.location(cx) == before || !self.documents().any(|d| d.id == before.document) {
+            return;
+        }
+        if self.nav.past.last() != Some(&before) {
+            if self.nav.past.len() >= 128 {
+                self.nav.past.remove(0);
+            }
+            self.nav.past.push(before);
+        }
+        self.nav.future.clear();
+    }
+    pub fn can_navigate(&self, forward: bool) -> bool {
+        let stack = if forward {
+            &self.nav.future
+        } else {
+            &self.nav.past
+        };
+        stack
+            .iter()
+            .any(|p| self.documents().any(|d| d.id == p.document))
+    }
+    pub fn navigate(&mut self, forward: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let here = self.location(cx);
+        while let Some(to) = if forward {
+            self.nav.future.pop()
+        } else {
+            self.nav.past.pop()
+        } {
+            if !self.documents().any(|d| d.id == to.document) {
+                continue;
+            }
+            if forward {
+                self.nav.past.push(here);
+            } else {
+                self.nav.future.push(here);
+            }
+            self.panels[1] = true;
+            self.select_doc(to.document, w, cx);
+            self.editor.update(cx, |e, cx| {
+                let last = e.text().lines_len().saturating_sub(1) as u32;
+                let mut pos = to.position;
+                if pos.line > last {
+                    pos = Position::new(last, 0);
+                }
+                e.set_cursor_position(pos, w, cx);
+            });
+            self.status = format!(
+                "已定位到第 {} 行",
+                self.editor.read(cx).cursor_position().line + 1
+            );
+            break;
+        }
+    }
+    pub fn focus_work_area(&self, w: &mut Window, cx: &App) {
+        if self.panels[1] {
+            self.editor.read(cx).focus_handle(cx).focus(w);
+        } else {
+            self.workspace_focus.focus(w);
+        }
+    }
+    pub fn toggle_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(layout) = self.nav.restore.take() {
+            self.panels = layout;
+        } else {
+            self.nav.restore = Some(self.panels);
+            self.panels = [false, true, false];
+        }
+        self.focus_work_area(w, cx);
+    }
+    pub fn open_prompt(&mut self, page: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if page && self.images.is_empty() {
+            return;
+        }
+        let field = cx.new(|cx| {
+            InputState::new(w, cx)
+                .validate(|s, _| s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit()))
+        });
+        let sub = cx.subscribe_in(&field, w, |app, _, event: &InputEvent, w, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                app.handle(Command::SubmitJump, w, cx);
+            }
+        });
+        field.read(cx).focus_handle(cx).focus(w);
+        self.nav.prompt = Some((page, field, sub));
+    }
+    fn limit(&self, page: bool, cx: &App) -> usize {
+        if page {
+            self.images.len()
+        } else {
+            self.editor.read(cx).text().lines_len()
+        }
+    }
+    pub fn submit_jump(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some((page, field, _)) = &self.nav.prompt else {
+            return;
+        };
+        let limit = self.limit(*page, cx);
+        let Ok(n) = field.read(cx).value().parse::<usize>() else {
+            return;
+        };
+        if !(1..=limit).contains(&n) {
+            field.read(cx).focus_handle(cx).focus(w);
+            self.status = format!("{} 1–{limit}", self.tr("有效范围"));
+            return;
+        }
+        if *page {
+            self.page = n - 1;
+            self.linked.go = Some(n - 1);
+            self.focus_work_area(w, cx);
+        } else {
+            self.jump(n - 1, w, cx);
+        }
+        self.nav.prompt = None;
+    }
+    pub fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.nav.prompt = None;
+        self.new_menu = false;
+        self.math_open = false;
+        self.focus_work_area(w, cx);
+    }
+    pub fn popup_open(&self) -> bool {
+        self.new_menu || self.math_open || self.nav.prompt.is_some()
+    }
+    pub fn overlay(&self, chrome: header::Chrome, w: &Window, cx: &Context<Self>) -> Div {
+        let menu = column()
+            .rounded(px(11.))
+            .shadow_lg()
+            .border_1()
+            .border_color(self.line())
+            .bg(self.surface())
+            .occlude()
+            .absolute()
+            .top(px(chrome.title_height(w) + header::HEIGHT + 3.));
+        let content = if let Some((page, field, _)) = &self.nav.prompt {
+            menu.left(px((f32::from(w.viewport_size().width) - 332.) / 2.))
+                .w(px(332.))
+                .p_4()
+                .gap_3()
+                .child(
+                    row()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.tr(if *page { "转到页" } else { "转到行" })),
+                        )
+                        .child(spacer())
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(self.muted_ink())
+                                .child(format!("1 – {}", self.limit(*page, cx))),
+                        ),
+                )
+                .child(
+                    row()
+                        .child(div().flex_1().min_w_0().child(Input::new(field)))
+                        .child(self.button("go", "跳转", Command::SubmitJump, true, cx)),
+                )
+        } else if self.math_open {
+            menu.left(px(115.)).w(px(694.)).child(self.math_panel(cx))
+        } else {
+            let mut list = menu.left(px(10.)).w(px(222.)).p_1().gap_1();
+            for f in [Format::Markdown, Format::Typst, Format::Latex] {
+                let tint = self.tint();
+                list = list.child(
+                    row()
+                        .id(f.info().1)
+                        .debug_selector(move || format!("new-{}", f.info().1).into())
+                        .rounded_md()
+                        .px_3()
+                        .h(px(36.))
+                        .gap_3()
+                        .cursor_pointer()
+                        .hover(move |v| v.bg(tint))
+                        .child(f.badge())
+                        .child(f.info().0)
+                        .child(spacer())
+                        .child(
+                            div()
+                                .text_color(self.muted_ink())
+                                .text_xs()
+                                .child(format!(".{}", f.info().1)),
+                        )
+                        .on_click(
+                            cx.listener(move |app, _, w, cx| app.handle(Command::New(f), w, cx)),
+                        ),
+                );
+            }
+            list
+        };
+        div()
+            .absolute()
+            .inset_0()
+            .child(div().absolute().inset_0().occlude().on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, _, w, cx| {
+                    app.dismiss(w, cx);
+                    cx.notify();
+                }),
+            ))
+            .child(content)
+    }
+    pub fn source_width(&self, w: &Window) -> f32 {
+        let available = self.available_width(w);
+        if !self.panels[1] {
+            return 0.;
+        }
+        if !self.panels[2] {
+            return available;
+        }
+        let space = available - DIVIDER;
+        (space * self.nav.ratio.unwrap_or(0.5))
+            .clamp(285., (space - 320.).max(285.))
+            .round()
+    }
+    fn available_width(&self, w: &Window) -> f32 {
+        f32::from(w.viewport_size().width) - if self.panels[0] { sidebar::WIDTH } else { 0. }
+    }
+    pub fn preview_width(&self, w: &Window) -> f32 {
+        self.available_width(w) - self.source_width(w) - if self.panels[1] { DIVIDER } else { 0. }
+    }
+    pub fn move_divider(&mut self, e: &MouseMoveEvent, w: &Window, cx: &mut Context<Self>) {
+        if !self.nav.resizing {
+            return;
+        }
+        if !e.dragging() {
+            self.nav.resizing = false;
+            cx.notify();
+            return;
+        }
+        let space = self.available_width(w) - DIVIDER;
+        let left = if self.panels[0] { sidebar::WIDTH } else { 0. };
+        let ratio = (f32::from(e.position.x) - left - DIVIDER / 2.) / space;
+        self.nav.ratio = Some(if self.nav.reversed { 1. - ratio } else { ratio });
+        cx.notify();
+    }
+    fn divider_bar(&self, cx: &Context<Self>) -> impl IntoElement {
+        let accent = self.settings.accent();
+        let tip = self.tr("拖动调整宽度，双击恢复等分");
+        row()
+            .id("pane-grip")
+            .debug_selector(|| "divider".into())
+            .flex_shrink_0()
+            .w(px(DIVIDER))
+            .h_full()
+            .justify_center()
+            .cursor(CursorStyle::ResizeLeftRight)
+            .bg(self.well())
+            .hover(move |v| v.bg(Rgba { a: 0.32, ..accent }))
+            .when(self.nav.resizing, |v| v.bg(accent))
+            .child(
+                div()
+                    .rounded_full()
+                    .w(px(2.))
+                    .h(px(34.))
+                    .bg(self.muted_ink())
+                    .opacity(0.55),
+            )
+            .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, e: &MouseDownEvent, _, cx| {
+                    app.nav.resizing = e.click_count == 1;
+                    if !app.nav.resizing {
+                        app.nav.ratio = None;
+                    }
+                    cx.notify();
+                }),
+            )
+    }
+    pub fn panes(&self, source: Div, preview: Div, width: f32, cx: &Context<Self>) -> Div {
+        let content = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .when(self.panels[0], |v| v.child(self.sidebar(cx)));
+        let content = match (self.panels[1], self.panels[2]) {
+            (true, true) if self.nav.reversed => content
+                .child(preview)
+                .child(self.divider_bar(cx))
+                .child(source),
+            (true, true) => content
+                .child(source)
+                .child(self.divider_bar(cx))
+                .child(preview),
+            (false, true) => content.child(preview),
+            (true, false) => content.child(source),
+            _ => content,
+        };
+        content.child(self.scroll_probe(width, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Command, Format, Panel, Root, Workspace};
+    use gpui::{point, px, size, AppContext, MouseButton, TestAppContext};
+
+    #[gpui::test]
+    fn pane_layout_and_navigation(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(crate::bind_workspace_keys);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.simulate_resize(size(px(940.), px(580.)));
+        cx.run_until_parked();
+        let strip = cx.debug_bounds("document-strip").unwrap();
+        for name in ["sidebar-strip", "preview-strip"] {
+            let other = cx.debug_bounds(name).unwrap();
+            assert_eq!((strip.top(), strip.bottom()), (other.top(), other.bottom()));
+        }
+        let grip = cx.debug_bounds("divider").unwrap().center();
+        let dest = point(grip.x - px(45.), grip.y);
+        cx.simulate_mouse_down(grip, MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(dest, MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(dest, MouseButton::Left, Default::default());
+        assert_eq!(cx.debug_bounds("divider").unwrap().center(), dest);
+        let width = cx.debug_bounds("source-pane").unwrap().size.width;
+        cx.update(|w, cx| view.update(cx, |app, cx| app.handle(Command::SwapPanes, w, cx)));
+        cx.run_until_parked();
+        let source = cx.debug_bounds("source-pane").unwrap();
+        assert_eq!(source.size.width, width);
+        assert!(cx.debug_bounds("paper-scroll").unwrap().right() < source.left());
+        cx.simulate_keystrokes("f8");
+        cx.update(|_, cx| assert_eq!(view.read(cx).panels, [false, true, false]));
+        assert_eq!(cx.debug_bounds("source-pane").unwrap().size.width, px(940.));
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.handle(Command::FocusMode, w, cx);
+                assert_eq!(app.panels, [true, true, true]);
+                assert!(app.nav.reversed);
+                app.handle(Command::NewMenu, w, cx);
+            })
+        });
+        cx.run_until_parked();
+        let menu_item = cx.debug_bounds("new-md").unwrap().center();
+        cx.simulate_click(menu_item, Default::default());
+        cx.update(|_, cx| assert_eq!(view.read(cx).id, 1));
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-l"
+        } else {
+            "ctrl-l"
+        });
+        cx.simulate_input("3");
+        cx.simulate_keystrokes("enter");
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                assert!(!app.popup_open());
+                assert_eq!(app.editor.read(cx).cursor_position().line, 2);
+                app.handle(Command::New(Format::Typst), w, cx);
+                app.handle(Command::History(false), w, cx);
+                assert_eq!(app.id, 1);
+                assert_eq!(app.editor.read(cx).cursor_position().line, 2);
+                app.handle(Command::History(false), w, cx);
+                assert_eq!(app.editor.read(cx).cursor_position().line, 0);
+                app.handle(Command::History(true), w, cx);
+                assert_eq!(app.editor.read(cx).cursor_position().line, 2);
+                app.handle(Command::History(true), w, cx);
+                assert_eq!(app.id, 2);
+                app.handle(Command::Prompt(false), w, cx);
+            })
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                assert!(!app.popup_open());
+                app.handle(Command::Toggle(Panel::Editor), w, cx);
+            })
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("f8");
+        cx.update(|_, cx| assert_eq!(view.read(cx).panels, [false, true, false]));
+        cx.simulate_keystrokes("f8");
+        cx.update(|_, cx| assert_eq!(view.read(cx).panels, [true, false, true]));
+    }
+}

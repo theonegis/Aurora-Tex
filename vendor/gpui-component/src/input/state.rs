@@ -257,8 +257,16 @@ impl LastLayout {
     }
 }
 
+// Optional source colors, indexed by byte offset and cached until the next edit.
+type ColorSpans = Vec<(Range<usize>, [u32; 2])>;
+pub(super) struct SourceColors {
+    pub(super) parse: Box<dyn Fn(&str) -> ColorSpans>,
+    pub(super) spans: std::cell::OnceCell<ColorSpans>,
+}
+
 /// InputState to keep editing state of the [`super::Input`].
 pub struct InputState {
+    pub(super) source_colors: Option<SourceColors>,
     pub(super) focus_handle: FocusHandle,
     pub(super) mode: InputMode,
     pub(super) text: Rope,
@@ -367,6 +375,7 @@ impl InputState {
         let mouse_context_menu = MouseContextMenu::new(cx.entity(), window, cx);
 
         Self {
+            source_colors: None,
             focus_handle: focus_handle.clone(),
             text: "".into(),
             text_wrapper: TextWrapper::new(text_style.font(), window.rem_size(), None),
@@ -1967,6 +1976,9 @@ impl EntityInputHandler for InputState {
             .unwrap_or(self.selected_range.into());
 
         let old_text = self.text.clone();
+        if let Some(colors) = &mut self.source_colors {
+            colors.spans.take();
+        }
         self.text.replace(range.clone(), new_text);
 
         let mut new_offset = (range.start + new_text.len()).min(self.text.len());
@@ -2035,6 +2047,9 @@ impl EntityInputHandler for InputState {
             .unwrap_or(self.selected_range.into());
 
         let old_text = self.text.clone();
+        if let Some(colors) = &mut self.source_colors {
+            colors.spans.take();
+        }
         self.text.replace(range.clone(), new_text);
 
         if self.mode.is_single_line() {
@@ -2189,6 +2204,15 @@ impl InputState {
         )
     }
 
+    /// Provide ordered, non-overlapping UTF-8 ranges with light and dark RGB colors.
+    pub fn source_colors(mut self, parse: impl Fn(&str) -> ColorSpans + 'static) -> Self {
+        self.source_colors = Some(SourceColors {
+            parse: Box::new(parse),
+            spans: Default::default(),
+        });
+        self
+    }
+
     pub fn scroll_vertical(&mut self, y: f32, cx: &mut Context<Self>) {
         let mut offset = self.scroll_handle.offset();
         offset.y = px(-y);
@@ -2198,7 +2222,10 @@ impl InputState {
     /// Heights of logical lines, including all soft-wrapped continuations.
     pub fn logical_heights(&self) -> impl Iterator<Item = f32> + '_ {
         let height = self.last_layout.as_ref().map_or(px(0.), |l| l.line_height);
-        self.text_wrapper.lines.iter().map(move |line| f32::from(line.height(height)))
+        self.text_wrapper
+            .lines
+            .iter()
+            .map(move |line| f32::from(line.height(height)))
     }
 
     pub fn set_tab_width(&mut self, width: usize) {

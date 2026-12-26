@@ -18,6 +18,10 @@ impl Workspace {
             "外观模式" => "Color mode",
             "工作区" => "Workspace",
             "强调色" => "Accent color",
+            "云母效果" => "Mica effect",
+            "标题栏和工具栏随强调色轻柔着色。" => {
+                "Tint the title bar and toolbar with the accent color."
+            }
             "排版引擎" => "Typesetting engine",
             "放大" => "Zoom in",
             "文档格式" => "Document formats",
@@ -200,7 +204,27 @@ impl Workspace {
                 "PDF generated. Install Poppler for preview."
             }
             "请选择有效的 Typst 程序" => "Select a valid Typst executable",
-            "至少保留一个面板" => "Keep at least one panel visible",
+            "请保留编辑器或预览" => "Keep the editor or preview visible",
+            "有效范围" => "Valid range",
+            "转到行" => "Go to line",
+            "转到页" => "Go to page",
+            "转到行  ⌘L" => "Go to line  ⌘L",
+            "转到行  Ctrl+L" => "Go to line  Ctrl+L",
+            "跳转" => "Go",
+            "上一个编辑位置" => "Go back",
+            "下一个编辑位置" => "Go forward",
+            "交换编辑与预览位置" => "Swap editor and preview",
+            "退出专注模式  F8" => "Exit focus mode  F8",
+            "专注写作  F8" => "Focus mode  F8",
+            "恢复 100%" => "Reset to 100%",
+            "拖动调整宽度，双击恢复等分" => {
+                "Drag to resize, double-click to split evenly"
+            }
+            "样张生成失败" => "Preview unavailable",
+            "正在排版样张…" => "Typesetting sample…",
+            "排版引擎未找到该字体，已使用备用字体。" => {
+                "Font unavailable to the typesetter. Showing the fallback font."
+            }
             "已取消主文件" => "Main file unpinned",
             "该错误来自项目以外的文件" => "This issue is outside the project",
             "已重命名，请同步检查文稿中的文件引用" => {

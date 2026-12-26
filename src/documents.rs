@@ -37,7 +37,7 @@ impl Document {
         settings: &Settings,
         cx: &mut Context<Workspace>,
     ) -> Self {
-        let (editor, subscription) = Workspace::input(w, cx, saved.clone(), id, settings);
+        let (editor, subscription) = Workspace::input(w, cx, saved.clone(), format, id, settings);
         Self {
             id,
             headings: project::headings(format, &saved),
@@ -154,7 +154,7 @@ impl Workspace {
         }
         self.preferences = false;
         self.math_open = false;
-        self.editor.read(cx).focus_handle(cx).focus(w);
+        self.focus_work_area(w, cx);
         self.tab_scroll
             .scroll_to_item(self.others.iter().filter(|d| d.id < self.id).count());
         cx.notify();
@@ -163,8 +163,8 @@ impl Workspace {
         let mut ids = self.documents().map(|d| d.id).collect::<Vec<_>>();
         ids.sort_unstable();
         let i = ids.binary_search(&self.id).unwrap();
-        self.select_doc(
-            ids[(i as isize + step).rem_euclid(ids.len() as isize) as usize],
+        self.handle(
+            Command::SelectDoc(ids[(i as isize + step).rem_euclid(ids.len() as isize) as usize]),
             w,
             cx,
         );
@@ -222,9 +222,7 @@ impl Workspace {
                 input.set_tab_width(s.spaces);
             });
         }
-        if self.panels[1] {
-            self.editor.read(cx).focus_handle(cx).focus(w);
-        }
+        self.focus_work_area(w, cx);
         if old.typst_cli != self.settings.typst_cli {
             self.refresh_format(Format::Typst, true, cx);
         }

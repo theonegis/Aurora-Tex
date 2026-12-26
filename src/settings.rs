@@ -29,6 +29,7 @@ pub enum Appearance {
 pub struct Settings {
     pub theme: usize,
     pub appearance: Appearance,
+    pub mica: bool,
     #[serde(skip)]
     pub system_dark: bool,
     pub english: bool,
@@ -52,6 +53,7 @@ impl Default for Settings {
         Self {
             theme: 4,
             appearance: Appearance::System,
+            mica: true,
             system_dark: false,
             english: false,
             line_numbers: true,
@@ -164,6 +166,8 @@ fn preferences() {
         ..Default::default()
     };
     assert_eq!(Settings::parse(&serde_json::to_vec(&s).unwrap()), s);
+    assert!(Settings::parse(b"{}").mica);
+    assert!(!Settings::parse(br#"{"mica":false}"#).mica);
     assert_eq!(Settings::parse(b"{}").spaces, 2);
     assert_eq!(Settings::parse(b"{}").delay, 30);
     assert_eq!(Settings::parse(br#"{"theme":999,"ui_size":2}"#).ui_size, 12);

@@ -33,28 +33,28 @@ impl Workspace {
             &self.settings
         }
     }
-    fn surface(&self) -> Rgba {
+    pub(crate) fn surface(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
             0x303947
         } else {
             0xffffff
         })
     }
-    fn muted_ink(&self) -> Rgba {
+    pub(crate) fn muted_ink(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
             0xb4c1d2
         } else {
             0x607086
         })
     }
-    fn well(&self) -> Rgba {
+    pub(crate) fn well(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
             0x252d39
         } else {
             0xf0f3f7
         })
     }
-    fn tint(&self) -> Rgba {
+    pub(crate) fn tint(&self) -> Rgba {
         Rgba {
             a: 0.13,
             ..self.style_settings().accent()
@@ -118,7 +118,7 @@ impl Workspace {
             bar = bar.child(
                 row()
                     .id((id, index))
-                    .px_3()
+                    .px(px(if id == "compile-mode" { 7. } else { 12. }))
                     .h(px(26.))
                     .justify_center()
                     .rounded(px(6.))
@@ -229,8 +229,15 @@ impl Workspace {
                 } else {
                     (0xe4eaf2, 0xffffff, 0xcad3df)
                 };
+                let mut palette = s.clone();
+                palette.appearance = if dark {
+                    Appearance::Dark
+                } else {
+                    Appearance::Light
+                };
                 sample = sample.child(
                     row()
+                        .relative()
                         .gap_0()
                         .h_full()
                         .flex_1()
@@ -242,8 +249,8 @@ impl Workspace {
                                 .bg(rgb(side))
                                 .p_1()
                                 .gap_1()
-                                .pt_3()
-                                .child(div().h(px(5.)).rounded_full().bg(accent))
+                                .pt(px(21.))
+                                .child(div().h(px(5.)).rounded_full().bg(palette.accent()))
                                 .child(div().h(px(3.)).rounded_full().bg(rgb(stroke))),
                         )
                         .child(
@@ -265,6 +272,28 @@ impl Workspace {
                                         .rounded_full()
                                         .w(relative(0.75))
                                         .bg(rgb(stroke)),
+                                ),
+                        )
+                        .child(
+                            row()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .right_0()
+                                .h(px(12.))
+                                .px_1()
+                                .gap(px(3.))
+                                .bg(palette.header_background(true))
+                                .child(div().size(px(4.)).rounded_full().bg(rgb(stroke)))
+                                .child(div().size(px(4.)).rounded_full().bg(rgb(stroke)))
+                                .child(div().size(px(4.)).rounded_full().bg(rgb(stroke)))
+                                .child(spacer())
+                                .child(
+                                    div()
+                                        .w(px(10.))
+                                        .h(px(5.))
+                                        .rounded_sm()
+                                        .bg(palette.header_accent()),
                                 ),
                         ),
                 );
@@ -338,6 +367,14 @@ impl Workspace {
             .child(
                 self.block()
                     .child(self.field("强调色", THEMES[s.theme].0).child(colors))
+                    .child(self.divider())
+                    .child(
+                        self.field("云母效果", "标题栏和工具栏随强调色轻柔着色。")
+                            .child(
+                                self.switch("mica", s.mica, Command::Mica, cx)
+                                    .debug_selector(|| "mica-switch".into()),
+                            ),
+                    )
                     .child(self.divider())
                     .child(
                         row()
@@ -442,10 +479,45 @@ impl Workspace {
             }
             block = block.child(list);
         }
-        let sample = match f {
-            Family::Ui => "AuroraTex   ·   Aa Bb Cc   0123456789",
-            Family::Editor => "x = (a + b) / 2;   { α, β, γ }   0 O 1 l",
-            Family::Markdown => "The northern lights   ·   0123456789",
+        if f == Family::Markdown {
+            let mut page = column()
+                .debug_selector(|| "markdown-specimen".into())
+                .flex_shrink_0()
+                .gap_3()
+                .rounded_md()
+                .border_1()
+                .border_color(self.line())
+                .p_3()
+                .bg(rgb(0xffffff))
+                .text_color(rgb(0x445567));
+            if let Some((picture, height, missing)) = &self.sample.image {
+                page = page.child(
+                    img(picture.clone())
+                        .debug_selector(|| "specimen-image".into())
+                        .w(px(576.))
+                        .h(px(*height))
+                        .flex_shrink_0(),
+                );
+                if *missing {
+                    page = page.child(
+                        div()
+                            .text_sm()
+                            .child(self.tr("排版引擎未找到该字体，已使用备用字体。")),
+                    );
+                }
+            } else {
+                page = page.child(self.tr(if self.sample.failed {
+                    "样张生成失败"
+                } else {
+                    "正在排版样张…"
+                }));
+            }
+            return block.child(page);
+        }
+        let sample = if f == Family::Ui {
+            "AuroraTex   ·   Aa Bb Cc   0123456789"
+        } else {
+            "x = (a + b) / 2    { α, β, γ }   0 O 1 l"
         };
         block.child(
             div()
@@ -453,12 +525,8 @@ impl Workspace {
                 .bg(self.well())
                 .px_4()
                 .py_3()
-                .truncate()
-                .text_size(px(if f == Family::Markdown {
-                    size as f32 * 4. / 3.
-                } else {
-                    size as f32
-                }))
+                .text_size(px(size as f32))
+                .line_height(px(size as f32 * 1.55))
                 .when(!font.is_empty(), |v| v.font_family(font.clone()))
                 .when(font.is_empty() && f == Family::Editor, |v| {
                     v.font_family(gpui_component::Theme::global(cx).mono_font_family.clone())
@@ -894,6 +962,12 @@ mod tests {
             nav.right() <= detail.left() && detail.right() <= px(940.),
             "{nav:?} {detail:?}"
         );
+        let mica = cx.debug_bounds("mica-switch").unwrap();
+        cx.simulate_click(mica.center(), Default::default());
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert_ne!(app.settings.mica, app.draft.mica);
+        });
         let dark = cx.debug_bounds("mode-1").unwrap();
         assert!(
             dark.size.width > px(120.) && dark.size.height > px(72.),
@@ -915,11 +989,66 @@ mod tests {
             let target = cx.debug_bounds(name).unwrap().center();
             cx.simulate_click(target, Default::default());
             cx.update(|_, cx| assert!(view.read(cx).category == page));
+            if page == Category::Markdown {
+                cx.run_until_parked();
+                let frame = cx.debug_bounds("markdown-specimen").unwrap();
+                let sample = cx.debug_bounds("specimen-image").unwrap();
+                assert_eq!(sample.size.width, px(576.));
+                assert!(
+                    sample.size.height > px(20.)
+                        && sample.right() < frame.right()
+                        && sample.bottom() < frame.bottom(),
+                    "{sample:?} {frame:?}"
+                );
+            }
         }
         cx.simulate_keystrokes("escape");
         cx.update(|_, cx| {
             assert!(!view.read(cx).preferences);
             assert!(!view.read(cx).settings.dark());
         });
+    }
+}
+
+#[derive(Default)]
+pub struct Sample {
+    key: Option<(String, u8)>,
+    task: Option<Task<()>>,
+    image: Option<(Arc<Image>, f32, bool)>,
+    failed: bool,
+}
+impl Workspace {
+    pub fn update_sample(&mut self, cx: &mut Context<Self>) {
+        if !self.preferences || self.category != Category::Markdown {
+            return;
+        }
+        let key = (self.draft.markdown.clone(), self.draft.markdown_size);
+        if self.sample.key.as_ref() == Some(&key) {
+            return;
+        }
+        self.sample = Sample {
+            key: Some(key.clone()),
+            ..Default::default()
+        };
+        let render = cx
+            .background_executor()
+            .spawn(async move { markdown::specimen(&key.0, key.1) });
+        self.sample.task = Some(cx.spawn(async move |this, cx| {
+            let result = render.await;
+            let _ = this.update(cx, |app, cx| {
+                match result {
+                    Ok((png, missing)) => {
+                        let height = engine::aspect(&png) * 576.;
+                        app.sample.image = Some((
+                            Arc::new(Image::from_bytes(ImageFormat::Png, png)),
+                            height,
+                            missing,
+                        ));
+                    }
+                    Err(_) => app.sample.failed = true,
+                }
+                cx.notify();
+            });
+        }));
     }
 }

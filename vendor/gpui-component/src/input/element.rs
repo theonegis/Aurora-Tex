@@ -741,6 +741,37 @@ impl TextElement {
         let text = &state.text;
         let is_multi_line = state.mode.is_multi_line();
 
+        if let Some(colors) = &state.source_colors {
+            // Provide an unbroken run for ordinary text. Keep IME composition
+            // separate so the native pre-edit underline stays visible.
+            let base = [(visible_byte_range.clone(), HighlightStyle::default())];
+            let marked = state.ime_marked_range.map(|mark| {
+                let start = mark.start.max(visible_byte_range.start);
+                let end = mark.end.min(visible_byte_range.end);
+                (start..end, HighlightStyle::default())
+            });
+            let spans = colors
+                .spans
+                .get_or_init(|| (colors.parse)(&text.to_string()));
+            let first = spans.partition_point(|(r, _)| r.end <= visible_byte_range.start);
+            let mode = usize::from(cx.theme().is_dark());
+            let visible = spans[first..]
+                .iter()
+                .take_while(|(r, _)| r.start < visible_byte_range.end)
+                .map(|(r, rgb)| {
+                    let range =
+                        r.start.max(visible_byte_range.start)..r.end.min(visible_byte_range.end);
+                    (
+                        range,
+                        HighlightStyle {
+                            color: Some(gpui::rgb(rgb[mode]).into()),
+                            ..Default::default()
+                        },
+                    )
+                });
+            return Some(gpui::combine_highlights(base, visible.chain(marked)).collect());
+        }
+
         let (highlighter, diagnostics) = match &state.mode {
             InputMode::CodeEditor {
                 highlighter,
@@ -1014,6 +1045,9 @@ impl Element for TextElement {
 
                 runs.extend(highlight_styles.iter().map(|(range, style)| {
                     let mut run = text_style.clone().highlight(*style).to_run(range.len());
+                    if state.source_colors.is_some() && style.color.is_none() {
+                        run.color = text_color;
+                    }
                     if let Some(ime_marked_range) = &state.ime_marked_range {
                         if range.start >= ime_marked_range.start
                             && range.end <= ime_marked_range.end

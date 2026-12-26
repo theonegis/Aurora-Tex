@@ -10,6 +10,17 @@ macro_rules! icons {
     }
 }
 icons!(
+    "phosphor-regular/arrows-left-right",
+    "phosphor-regular/file-text",
+    "phosphor-regular/x",
+    "phosphor-regular/hash",
+    "phosphor-regular/link-simple-break",
+    "phosphor-regular/link-simple",
+    "phosphor-regular/arrows-clockwise",
+    "phosphor-regular/warning-circle",
+    "phosphor-regular/tree-structure",
+    "phosphor-regular/arrows-in-simple",
+    "phosphor-regular/arrows-out-simple",
     "simple/markdown",
     "simple/typst",
     "simple/latex",

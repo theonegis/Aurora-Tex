@@ -22,6 +22,7 @@ impl Workspace {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let accent = self.style_settings().accent();
+        let fill = self.style_settings().header_accent();
         row()
             .id(id)
             .px_2()
@@ -33,19 +34,21 @@ impl Workspace {
             .cursor_pointer()
             .whitespace_nowrap()
             .when(active, |b| {
-                b.px_4()
-                    .bg(if self.style_settings().dark() {
-                        accent
-                    } else {
-                        accent.blend(rgba(0x00000028))
-                    })
-                    .text_color(rgb(if self.style_settings().dark() {
+                b.px_4().bg(fill).border_color(fill).text_color(rgb(
+                    if self.style_settings().dark() {
                         0x102e30
                     } else {
                         0xffffff
-                    }))
+                    },
+                ))
             })
-            .hover(move |b| b.bg(Rgba { a: 0.18, ..accent }).text_color(accent))
+            .hover(move |b| {
+                if active {
+                    b.bg(fill.blend(rgba(0xffffff10)))
+                } else {
+                    b.bg(Rgba { a: 0.14, ..accent }).text_color(fill)
+                }
+            })
             .child(self.tr(label))
             .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
     }
@@ -66,6 +69,23 @@ impl Workspace {
         let accent = self.style_settings().accent();
         let tip = self.tr(tip);
         let disabled = match cmd {
+            Command::History(forward) => !self.can_navigate(forward),
+            Command::Page(d) => {
+                self.images.is_empty()
+                    || if d < 0 {
+                        self.page == 0
+                    } else {
+                        self.page + 1 >= self.images.len()
+                    }
+            }
+            Command::Zoom(d) => {
+                self.images.is_empty()
+                    || if d < 0 {
+                        self.zoom <= 50
+                    } else {
+                        self.zoom >= 220
+                    }
+            }
             Command::Export => self.preview.is_none(),
             Command::Clean => self.busy || self.path.is_none(),
             _ => false,
@@ -75,14 +95,28 @@ impl Workspace {
             Command::Math => self.math_open,
             Command::Toggle(p) => self.panels[p as usize],
             Command::NewMenu => self.new_menu,
-            Command::Build => true,
+            Command::QuickSync => self.settings.linked_scroll,
+            Command::FocusMode => self.nav.restore.is_some(),
             _ => false,
+        };
+        let primary = matches!(cmd, Command::Build);
+        let fill = self.style_settings().header_accent();
+        let foreground = if primary {
+            rgb(if self.settings.dark() {
+                0x182534
+            } else {
+                0xffffff
+            })
+        } else if active {
+            fill
+        } else {
+            self.icon_ink()
         };
         row()
             .id(path)
             .size(px(30.))
             .flex_shrink_0()
-            .group("tool-icon")
+            .group(path)
             .rounded(px(6.))
             .justify_center()
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
@@ -90,17 +124,23 @@ impl Workspace {
                 b.bg(Rgba { a: 0.14, ..accent }).text_color(accent)
             })
             .when(disabled, |b| b.opacity(0.36))
-            .when(!disabled, |b| {
+            .when(primary, |v| {
+                v.bg(fill)
+                    .w(px(36.))
+                    .cursor_pointer()
+                    .hover(move |v| v.bg(fill.blend(rgba(0xffffff10))))
+                    .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+            })
+            .when(!disabled && !primary, |b| {
                 b.cursor_pointer()
                     .hover(move |b| b.bg(Rgba { a: 0.20, ..accent }).text_color(accent))
                     .active(move |b| b.bg(Rgba { a: 0.28, ..accent }))
                     .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
             })
             .child(
-                glyph(path, 18., if active { accent } else { self.icon_ink() })
-                    .when(!disabled, |icon| {
-                        icon.group_hover("tool-icon", move |s| s.text_color(accent))
-                    }),
+                glyph(path, 18., foreground).when(!disabled && !primary, |icon| {
+                    icon.group_hover(path, move |s| s.text_color(fill))
+                }),
             )
     }
     pub fn build_state(&self) -> (&'static str, &'static str, Rgba) {
@@ -137,13 +177,8 @@ impl Workspace {
             .child(label)
             .on_click(cx.listener(|app, _, w, cx| app.handle(Command::Tab(Tab::Issues), w, cx)))
     }
-    fn math_panel(&self, cx: &Context<Self>) -> Div {
-        let mut panel = column()
-            .px_4()
-            .py_2()
-            .gap_2()
-            .border_b_1()
-            .border_color(self.line());
+    pub(crate) fn math_panel(&self, cx: &Context<Self>) -> Div {
+        let mut panel = column().px_4().py_2().gap_2();
         for (label, indices) in [
             ("常用公式", 0..10),
             ("希腊字母", 10..23),
@@ -182,25 +217,23 @@ impl Render for Workspace {
         #[cfg(test)]
         let chrome = self.test_chrome.unwrap_or(chrome);
         let mac = cfg!(target_os = "macos");
-        let group = || {
-            row()
-                .gap(px(1.))
-                .p(px(2.))
-                .rounded(px(8.))
+        let compact = w.viewport_size().width < px(1050.);
+        let group = || row().gap(px(1.)).flex_shrink_0();
+        let divider = || {
+            div()
+                .h(px(16.))
+                .w(px(1.))
+                .bg(rgba(if s.dark() { 0xffffff29 } else { 0x293e5528 }))
                 .flex_shrink_0()
-                .bg(rgb(if s.dark() { 0x252d39 } else { 0xf0f3f7 }))
         };
         let tool = |path, tip, cmd| self.icon(path, tip, cmd, cx);
         let toolbar = row()
             .debug_selector(|| "header".into())
-            .gap(px(7.))
+            .gap(px(if compact { 3. } else { 7. }))
             .flex_shrink_0()
             .h(px(HEIGHT))
             .pl(px(12.))
             .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }))
-            .bg(rgb(card))
-            .border_b_1()
-            .border_color(rgb(line))
             .when_else(
                 self.preferences,
                 |bar| {
@@ -259,6 +292,7 @@ impl Render for Workspace {
                                 Command::Save(true),
                             )),
                     )
+                    .child(divider())
                     .child(
                         group()
                             .child(tool("phosphor-regular/sigma", "公式与符号", Command::Math))
@@ -268,9 +302,39 @@ impl Render for Workspace {
                                 Command::Find,
                             )),
                     )
+                    .child(divider())
+                    .child(
+                        group()
+                            .child(tool(
+                                "phosphor-regular/caret-left",
+                                "上一个编辑位置",
+                                Command::History(false),
+                            ))
+                            .child(tool(
+                                "phosphor-regular/caret-right",
+                                "下一个编辑位置",
+                                Command::History(true),
+                            ))
+                            .child(tool(
+                                "phosphor-regular/hash",
+                                if mac {
+                                    "转到行  ⌘L"
+                                } else {
+                                    "转到行  Ctrl+L"
+                                },
+                                Command::Prompt(false),
+                            )),
+                    )
                     .child(self.header_space(chrome, cx))
                     .child(
                         group()
+                            .bg(if s.mica {
+                                rgba(if s.dark() { 0x101b2b65 } else { 0xffffff82 })
+                            } else {
+                                self.well()
+                            })
+                            .rounded(px(8.))
+                            .p(px(2.))
                             .child(tool(
                                 "phosphor-regular/sidebar",
                                 "侧栏",
@@ -287,6 +351,27 @@ impl Render for Workspace {
                                 Command::Toggle(Panel::Preview),
                             )),
                     )
+                    .when(self.panels[1] && self.panels[2], |v| {
+                        v.child(tool(
+                            "phosphor-regular/arrows-left-right",
+                            "交换编辑与预览位置",
+                            Command::SwapPanes,
+                        ))
+                    })
+                    .child(tool(
+                        if self.nav.restore.is_some() {
+                            "phosphor-regular/arrows-in-simple"
+                        } else {
+                            "phosphor-regular/arrows-out-simple"
+                        },
+                        if self.nav.restore.is_some() {
+                            "退出专注模式  F8"
+                        } else {
+                            "专注写作  F8"
+                        },
+                        Command::FocusMode,
+                    ))
+                    .child(divider())
                     .when(self.format == Format::Latex, |b| {
                         b.child(self.segments(
                             "compile-mode",
@@ -326,6 +411,7 @@ impl Render for Workspace {
                                 Command::Export,
                             )),
                     )
+                    .child(divider())
                     .child(tool(
                         "phosphor-regular/gear-six",
                         if mac {
@@ -337,13 +423,9 @@ impl Render for Workspace {
                     ))
                 },
             )
-            .when(chrome != Chrome::Native, |bar| {
+            .when(matches!(chrome, Chrome::Windows | Chrome::Linux), |bar| {
                 bar.child(self.window_buttons(chrome, w.is_maximized(), cx))
             });
-        let mut bar = row().px_4().py_2().bg(rgb(card));
-        for f in [Format::Markdown, Format::Typst, Format::Latex] {
-            bar = bar.child(button(f.info().1, f.info().0, Command::New(f), false));
-        }
         let editor = Input::new(&self.editor)
             .appearance(false)
             .pl(px(if s.line_numbers { 8. } else { 16. }))
@@ -357,43 +439,111 @@ impl Render for Workspace {
             });
         let source = column()
             .debug_selector(|| "source-pane".into())
-            .flex_1()
+            .w(px(self.source_width(w)))
+            .flex_shrink_0()
             .h_full()
             .bg(rgb(card))
-            .border_r_1()
-            .border_color(rgb(line))
-            .child(div().flex_1().min_h_0().py_3().pr_2().child(editor));
+            .child(self.name_bar(cx))
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .flex_1()
+                    .min_h_0()
+                    .py_2()
+                    .pr_1()
+                    .child(
+                        div()
+                            .w_full()
+                            .h_full()
+                            .when(self.nav.restore.is_some(), |v| v.max_w(px(880.)))
+                            .child(editor),
+                    ),
+            );
         let count = self.images.len();
+        let small = self.preview_width(w) < 412.;
         let controls = row()
-            .gap_1()
-            .text_sm()
+            .id("preview-controls")
+            .debug_selector(|| "preview-strip".into())
+            .h(px(workbench::STRIP))
+            .gap(px(2.))
             .px_2()
-            .h(px(44.))
+            .flex_shrink_0()
             .bg(rgb(card))
             .border_b_1()
             .border_color(rgb(line))
-            .child(if self.format == Format::Markdown {
-                self.tr("预览 · A4")
-            } else {
-                self.tr("预览")
+            .text_sm()
+            .when(!small, |v| {
+                v.child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(muted))
+                        .child(if self.format == Format::Markdown {
+                            "PDF · A4"
+                        } else {
+                            "PDF"
+                        }),
+                )
+                .child(spacer())
             })
-            .child(spacer())
-            .child(self.icon(
+            .child(tool(
                 "phosphor-regular/caret-left",
                 "上一页",
                 Command::Page(-1),
-                cx,
             ))
-            .child(format!("{} / {count}", (self.page + 1).min(count)))
-            .child(self.icon(
+            .child(
+                row()
+                    .id("page-selector")
+                    .debug_selector(|| "page-number".into())
+                    .tooltip({
+                        let tip = self.tr("转到页");
+                        move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
+                    })
+                    .px_1()
+                    .h(px(26.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(move |v| v.bg(rgb(base)))
+                    .child(format!("{} / {count}", (self.page + 1).min(count)))
+                    .on_click(
+                        cx.listener(|app, _, w, cx| app.handle(Command::Prompt(true), w, cx)),
+                    ),
+            )
+            .child(tool(
                 "phosphor-regular/caret-right",
                 "下一页",
                 Command::Page(1),
-                cx,
             ))
+            .child(spacer())
             .child(tool("phosphor-regular/minus", "缩小", Command::Zoom(-10)))
-            .child(format!("{}%", self.zoom))
-            .child(tool("phosphor-regular/plus", "放大", Command::Zoom(10)));
+            .child(
+                row()
+                    .id("actual-zoom")
+                    .tooltip({
+                        let tip = self.tr("恢复 100%");
+                        move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
+                    })
+                    .justify_center()
+                    .rounded_md()
+                    .w(px(49.))
+                    .h(px(26.))
+                    .cursor_pointer()
+                    .hover(move |v| v.bg(rgb(base)))
+                    .child(format!("{}%", self.zoom))
+                    .on_click(cx.listener(|app, _, w, cx| app.handle(Command::ResetZoom, w, cx))),
+            )
+            .child(tool("phosphor-regular/plus", "放大", Command::Zoom(10)))
+            .when(self.panels[1], |v| {
+                v.child(divider()).child(tool(
+                    if s.linked_scroll {
+                        "phosphor-regular/link-simple"
+                    } else {
+                        "phosphor-regular/link-simple-break"
+                    },
+                    "同步滚动",
+                    Command::QuickSync,
+                ))
+            });
         let mut paper = div()
             .id(("paper", self.id))
             .track_scroll(&self.paper_scroll)
@@ -402,10 +552,15 @@ impl Render for Workspace {
             .min_h_0()
             .overflow_scroll()
             .px_4()
-            .pb_4();
+            .pb_4()
+            .bg(rgb(if s.dark() { 0x222a36 } else { 0xe6ebf1 }));
         let width = self.page_width(w);
         if !self.images.is_empty() {
-            paper = paper.flex().flex_col().gap(px(scroll::GAP));
+            paper = paper
+                .flex()
+                .flex_col()
+                .gap(px(scroll::GAP))
+                .when(self.zoom < 100, |v| v.items_center());
             for (index, (image, aspect)) in self.images.iter().enumerate() {
                 let height = width * aspect;
                 paper = paper.child(
@@ -414,6 +569,7 @@ impl Render for Workspace {
                         .when(index == 0, |v| v.debug_selector(|| "page-box".into()))
                         .w(px(width))
                         .h(px(height))
+                        .shadow_md()
                         .bg(rgb(0xffffff))
                         .child(
                             img(image.clone())
@@ -424,10 +580,29 @@ impl Render for Workspace {
                 );
             }
         } else {
-            paper = paper.child(div().p_5().text_color(rgb(muted)).child(self.status_text()));
+            paper = paper.child(
+                column()
+                    .items_center()
+                    .justify_center()
+                    .h_full()
+                    .gap_3()
+                    .text_center()
+                    .text_color(rgb(muted))
+                    .child(glyph("phosphor-regular/file-pdf", 36., rgb(muted)))
+                    .child(div().text_sm().max_w(px(280.)).child(self.status_text()))
+                    .when(
+                        !self.busy
+                            && self.timer.is_none()
+                            && self.issues.is_empty()
+                            && self.preview.is_none(),
+                        |v| v.child(self.button("empty-build", "编译", Command::Build, true, cx)),
+                    ),
+            );
         }
         let preview = column().flex_1().h_full().child(controls).child(paper);
         column()
+            .relative()
+            .track_focus(&self.workspace_focus)
             .size_full()
             .bg(rgb(base))
             .text_color(rgb(ink))
@@ -444,75 +619,111 @@ impl Render for Workspace {
                     }))
                 },
                 |v| {
-                    v.on_action(cx.listener(|s, _: &NextDocument, w, cx| s.cycle(1, w, cx)))
-                        .on_action(cx.listener(|s, _: &PreviousDocument, w, cx| s.cycle(-1, w, cx)))
-                        .on_action(cx.listener(|s, _: &CloseDocument, w, cx| {
-                            s.handle(Command::CloseDoc(s.id), w, cx)
-                        }))
-                        .on_action(cx.listener(|s, _: &Open, w, cx| s.handle(Command::Open, w, cx)))
-                        .on_action(
-                            cx.listener(|s, _: &Save, w, cx| s.handle(Command::Save(false), w, cx)),
-                        )
-                        .on_action(
-                            cx.listener(|s, _: &SaveAs, w, cx| {
-                                s.handle(Command::Save(true), w, cx)
-                            }),
-                        )
-                        .on_action(
-                            cx.listener(|s, _: &Build, w, cx| s.handle(Command::Build, w, cx)),
-                        )
+                    v.on_action(
+                        cx.listener(|s, _: &FocusWriting, w, cx| {
+                            s.handle(Command::FocusMode, w, cx)
+                        }),
+                    )
+                    .on_action(
+                        cx.listener(|s, _: &GoToLine, w, cx| {
+                            s.handle(Command::Prompt(false), w, cx)
+                        }),
+                    )
+                    .on_action(cx.listener(|s, _: &NextDocument, w, cx| s.cycle(1, w, cx)))
+                    .on_action(cx.listener(|s, _: &PreviousDocument, w, cx| s.cycle(-1, w, cx)))
+                    .on_action(cx.listener(|s, _: &CloseDocument, w, cx| {
+                        s.handle(Command::CloseDoc(s.id), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &Open, w, cx| s.handle(Command::Open, w, cx)))
+                    .on_action(
+                        cx.listener(|s, _: &Save, w, cx| s.handle(Command::Save(false), w, cx)),
+                    )
+                    .on_action(
+                        cx.listener(|s, _: &SaveAs, w, cx| s.handle(Command::Save(true), w, cx)),
+                    )
+                    .on_action(cx.listener(|s, _: &Build, w, cx| s.handle(Command::Build, w, cx)))
                 },
             )
             .on_action(
                 cx.listener(|s, _: &Preferences, w, cx| s.handle(Command::Preferences, w, cx)),
             )
-            .child(toolbar)
+            .child(self.header(chrome, toolbar, w))
             .when_else(
                 self.preferences,
                 |v| v.child(self.settings_panel(cx)),
                 |v| {
-                    v.child(self.name_bar(cx).bg(rgb(card)))
-                        .when(self.new_menu, |v| v.child(bar))
-                        .when(self.math_open, |v| v.child(self.math_panel(cx)))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_1()
-                                .min_h_0()
-                                .when(self.panels[0], |v| v.child(self.sidebar(cx)))
-                                .when(self.panels[1], |v| v.child(source))
-                                .when(self.panels[2], |v| v.child(preview))
-                                .child(self.scroll_probe(width, cx)),
+                    v.when(!self.panels[1], |v| v.child(self.name_bar(cx)))
+                        .child(self.panes(source, preview, width, cx))
+                        .on_mouse_move(
+                            cx.listener(|app, e: &MouseMoveEvent, w, cx| {
+                                app.move_divider(e, w, cx)
+                            }),
                         )
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|app, _, _, cx| {
+                                if app.nav.resizing {
+                                    app.nav.resizing = false;
+                                    cx.notify();
+                                }
+                            }),
+                        )
+                        .on_key_down(cx.listener(|app, e: &KeyDownEvent, w, cx| {
+                            if e.keystroke.key == "escape" && app.popup_open() {
+                                app.dismiss(w, cx);
+                                cx.notify();
+                            }
+                        }))
                 },
             )
             .child(
                 row()
                     .px_4()
-                    .h(px(32.))
+                    .h(px(27.))
+                    .gap_3()
                     .bg(rgb(card))
                     .border_t_1()
                     .border_color(rgb(line))
                     .text_color(rgb(muted))
-                    .text_sm()
+                    .text_size(px(12.))
                     .flex_shrink_0()
                     .child(self.build_indicator(cx))
+                    .child(divider())
                     .child(div().flex_1().truncate().child(self.status_text()))
-                    .child({
-                        let pos = self.editor.read(cx).cursor_position();
-                        format!(
-                            "{} {}  ·  {} {}",
-                            self.tr("行"),
-                            pos.line + 1,
-                            self.tr("列"),
-                            pos.character + 1
-                        )
-                    })
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(self.format.info().0),
+                    )
+                    .child(divider())
+                    .child(
+                        row()
+                            .id("position")
+                            .when(!self.preferences, |v| {
+                                v.cursor_pointer().on_click(cx.listener(|app, _, w, cx| {
+                                    app.handle(Command::Prompt(false), w, cx)
+                                }))
+                            })
+                            .child({
+                                let pos = self.editor.read(cx).cursor_position();
+                                format!(
+                                    "{} {}  ·  {} {}",
+                                    self.tr("行"),
+                                    pos.line + 1,
+                                    self.tr("列"),
+                                    pos.character + 1
+                                )
+                            }),
+                    )
+                    .child(divider())
                     .child(format!(
                         "{} {}   ·   UTF-8",
                         self.editor.read(cx).value().chars().count(),
                         self.tr("字符")
                     )),
             )
+            .when(self.popup_open() && !self.preferences, |v| {
+                v.child(self.overlay(chrome, w, cx))
+            })
     }
 }

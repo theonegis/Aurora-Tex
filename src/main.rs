@@ -20,8 +20,10 @@ use std::time::Duration;
 static TEX_WORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod scroll;
 mod settings;
+mod syntax;
 mod typeset;
 mod view;
+mod workbench;
 use engine::{Format, Output};
 use gpui::*;
 use gpui_component::{
@@ -46,7 +48,9 @@ actions!(
         SaveAs,
         NextDocument,
         PreviousDocument,
-        CloseDocument
+        CloseDocument,
+        GoToLine,
+        FocusWriting
     ]
 );
 
@@ -70,6 +74,13 @@ enum Family {
 #[derive(Clone, Copy)]
 enum Command {
     New(Format),
+    History(bool),
+    FocusMode,
+    SwapPanes,
+    Prompt(bool),
+    SubmitJump,
+    ResetZoom,
+    QuickSync,
     SelectDoc(usize),
     CloseDoc(usize),
     LinkedScroll,
@@ -100,6 +111,7 @@ enum Command {
     Export,
     Preferences,
     Category(preferences::Category),
+    Mica,
     Theme(usize),
     Size(Family, i8),
     FontList(Family),
@@ -114,6 +126,7 @@ enum Command {
 }
 struct Workspace {
     active: Document,
+    nav: workbench::Navigation,
     others: Vec<Document>,
     next_id: usize,
     tab_scroll: ScrollHandle,
@@ -132,7 +145,9 @@ struct Workspace {
     fonts: Vec<String>,
     font_list: Option<Family>,
     category: preferences::Category,
+    sample: preferences::Sample,
     settings_focus: FocusHandle,
+    workspace_focus: FocusHandle,
     preferences: bool,
     new_menu: bool,
     distributions: Vec<(PathBuf, PathBuf, Vec<&'static str>)>,
@@ -143,12 +158,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
         text: String,
+        format: Format,
         id: usize,
         settings: &Settings,
     ) -> (Entity<InputState>, Subscription) {
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
                 .code_editor("text")
+                .source_colors(move |source| syntax::colors(format, source))
                 .line_number(settings.line_numbers)
                 .indent_guides(settings.guides)
                 .soft_wrap(settings.wrap)
@@ -173,6 +190,8 @@ impl Workspace {
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
+        cx.observe_window_activation(window, |_, _, cx| cx.notify())
+            .detach();
         cx.observe_window_appearance(window, |app, w, cx| {
             let dark = matches!(
                 w.appearance(),
@@ -206,6 +225,7 @@ impl Workspace {
             .and_then(|p| system_typst::version(p).ok())
             .unwrap_or_default();
         let mut app = Self {
+            nav: Default::default(),
             active: Document::new(0, None, format, saved, window, &settings, cx),
             others: vec![],
             next_id: 1,
@@ -225,7 +245,9 @@ impl Workspace {
             fonts,
             font_list: None,
             category: preferences::Category::Appearance,
+            sample: Default::default(),
             settings_focus: cx.focus_handle(),
+            workspace_focus: cx.focus_handle(),
             preferences: false,
             new_menu: false,
             distributions,
@@ -445,7 +467,7 @@ impl Workspace {
                                     }
                                 }
                                 app.status = format!("编译失败 · {}", app.issues[0].summary);
-                                if visible {
+                                if visible && app.nav.restore.is_none() {
                                     app.panels[0] = true;
                                     app.tab = Tab::Issues;
                                 }
@@ -462,10 +484,25 @@ impl Workspace {
         .detach();
     }
     fn handle(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
+        let before = matches!(
+            cmd,
+            Command::File(_)
+                | Command::SelectDoc(_)
+                | Command::Issue(_)
+                | Command::Jump(_)
+                | Command::SubmitJump
+                | Command::Open
+                | Command::New(_)
+        )
+        .then(|| self.location(cx));
         let was_open = self.preferences;
         if let Err(e) = self.run(cmd, w, cx) {
             self.status = format!("{e:#}");
         }
+        if let Some(previous) = before {
+            self.remember(previous, cx);
+        }
+        self.update_sample(cx);
         if was_open && !self.preferences && !matches!(cmd, Command::ApplySettings) {
             self.settings.apply(cx);
         }
@@ -473,8 +510,25 @@ impl Workspace {
     }
     fn run(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
         use Command::*;
+        if self.popup_open() && !matches!(cmd, NewMenu | New(_) | Math | Insert(_) | SubmitJump) {
+            self.dismiss(w, cx);
+        }
         self.new_menu = matches!(cmd, NewMenu) && !self.new_menu;
         match cmd {
+            History(forward) => self.navigate(forward, w, cx),
+            FocusMode => self.toggle_focus(w, cx),
+            SwapPanes => self.nav.reversed = !self.nav.reversed,
+            Prompt(page) => self.open_prompt(page, w, cx),
+            SubmitJump => self.submit_jump(w, cx),
+            ResetZoom => self.zoom = 100,
+            QuickSync => {
+                self.settings.linked_scroll = !self.settings.linked_scroll;
+                self.active.linked.last_reset();
+                for doc in &mut self.others {
+                    doc.linked.last_reset();
+                }
+                self.settings.save()?;
+            }
             LinkedScroll => self.draft.linked_scroll = !self.draft.linked_scroll,
             SelectDoc(id) => self.select_doc(id, w, cx),
             CloseDoc(id) => self.close_doc(id, w, cx),
@@ -492,6 +546,7 @@ impl Workspace {
                 self.draft.english = english;
                 self.draft.apply(cx);
             }
+            Mica => self.draft.mica = !self.draft.mica,
             Appearance(mode) => {
                 self.draft.appearance = mode;
                 self.draft.apply(cx);
@@ -547,15 +602,20 @@ impl Workspace {
                 }
             }
             Toggle(panel) => {
+                self.nav.restore = None;
                 self.preferences = false;
                 let index = panel as usize;
-                if !self.panels[index] || self.panels.iter().filter(|b| **b).count() > 1 {
+                if index == 0 || !self.panels[index] || self.panels[1] && self.panels[2] {
                     self.panels[index] = !self.panels[index];
+                    if index == 1 {
+                        self.focus_work_area(w, cx);
+                    }
                 } else {
-                    self.status = "至少保留一个面板".into();
+                    self.status = "请保留编辑器或预览".into();
                 }
             }
             Tab(tab) => {
+                self.nav.restore = None;
                 self.tab = tab;
                 self.panels[0] = true;
                 self.preferences = false;
@@ -708,7 +768,9 @@ impl Workspace {
             Save(as_new) => self.save(as_new, None, cx)?,
             Build => {
                 self.preferences = false;
-                self.panels[2] = true;
+                if self.nav.restore.is_none() {
+                    self.panels[2] = true;
+                }
                 self.build(cx);
             }
             Export => {
@@ -767,8 +829,8 @@ impl Workspace {
                     self.math_open = false;
                     self.settings_focus.focus(w);
                     self.distributions = engine::distributions();
-                } else if self.panels[1] {
-                    self.editor.read(cx).focus_handle(cx).focus(w);
+                } else {
+                    self.focus_work_area(w, cx);
                 }
                 self.font_list = None;
             }
@@ -822,24 +884,30 @@ impl Workspace {
     }
 }
 
+fn bind_workspace_keys(cx: &mut App) {
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    cx.bind_keys([
+        KeyBinding::new("f8", FocusWriting, None),
+        KeyBinding::new(&format!("{modifier}-l"), GoToLine, None),
+        KeyBinding::new("ctrl-tab", NextDocument, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousDocument, None),
+        KeyBinding::new(&format!("{modifier}-w"), CloseDocument, None),
+        KeyBinding::new(&format!("{modifier}-s"), Save, None),
+        KeyBinding::new(&format!("{modifier}-shift-s"), SaveAs, None),
+        KeyBinding::new(&format!("{modifier}-o"), Open, None),
+        KeyBinding::new(&format!("{modifier}-enter"), Build, None),
+        KeyBinding::new(&format!("{modifier}-,"), Preferences, None),
+    ]);
+}
+
 fn main() {
     Application::new().with_assets(icons::Assets).run(|cx| {
         gpui_component::init(cx);
-        let modifier = if cfg!(target_os = "macos") {
-            "cmd"
-        } else {
-            "ctrl"
-        };
-        cx.bind_keys([
-            KeyBinding::new("ctrl-tab", NextDocument, None),
-            KeyBinding::new("ctrl-shift-tab", PreviousDocument, None),
-            KeyBinding::new(&format!("{modifier}-w"), CloseDocument, None),
-            KeyBinding::new(&format!("{modifier}-s"), Save, None),
-            KeyBinding::new(&format!("{modifier}-shift-s"), SaveAs, None),
-            KeyBinding::new(&format!("{modifier}-o"), Open, None),
-            KeyBinding::new(&format!("{modifier}-enter"), Build, None),
-            KeyBinding::new(&format!("{modifier}-,"), Preferences, None),
-        ]);
+        bind_workspace_keys(cx);
         let bounds = Bounds::centered(None, size(px(1260.), px(820.)), cx);
         cx.open_window(
             WindowOptions {
@@ -848,7 +916,7 @@ fn main() {
                 app_id: Some("aurora-tex".into()),
                 titlebar: Some(TitlebarOptions {
                     title: Some("AuroraTex".into()),
-                    appears_transparent: cfg!(any(target_os = "windows", target_os = "linux")),
+                    appears_transparent: true,
                     traffic_light_position: None,
                 }),
                 #[cfg(target_os = "linux")]
@@ -883,7 +951,11 @@ mod tests {
     #[gpui::test]
     fn chinese_composition(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
-        let (input, cx) = cx.add_window_view(|w, cx| InputState::new(w, cx).code_editor("text"));
+        let (input, cx) = cx.add_window_view(|w, cx| {
+            InputState::new(w, cx)
+                .code_editor("text")
+                .source_colors(|s| super::syntax::colors(super::Format::Markdown, s))
+        });
         cx.update(|w, cx| {
             input.update(cx, |state, cx| {
                 state.replace_text_in_range(None, "A🌊", w, cx);

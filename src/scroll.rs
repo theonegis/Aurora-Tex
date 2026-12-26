@@ -106,9 +106,7 @@ impl Document {
 }
 impl Workspace {
     pub fn page_width(&self, w: &Window) -> f32 {
-        let available =
-            f32::from(w.viewport_size().width) - if self.panels[0] { sidebar::WIDTH } else { 0. };
-        (available / if self.panels[1] { 2. } else { 1. } - 36.).max(80.) * self.zoom as f32 / 100.
+        (self.preview_width(w) - 32.).max(80.) * self.zoom as f32 / 100.
     }
     pub fn scroll_probe(&self, width: f32, cx: &Context<Self>) -> impl IntoElement {
         let weak = cx.weak_entity();
@@ -312,5 +310,30 @@ mod tests {
             assert_eq!(app.paper_scroll.offset().y, px(0.));
             assert_eq!(app.page, 0);
         });
+        // Layout changes must retain both directions of linked scrolling.
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.handle(Command::SwapPanes, w, cx);
+                app.handle(Command::ResetZoom, w, cx);
+            })
+        });
+        cx.run_until_parked();
+        let grip = cx.debug_bounds("divider").unwrap().center();
+        let dest = point(grip.x + px(40.), grip.y);
+        cx.simulate_mouse_down(grip, gpui::MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(dest, gpui::MouseButton::Left, Default::default());
+        cx.simulate_mouse_up(dest, gpui::MouseButton::Left, Default::default());
+        let page_number = cx.debug_bounds("page-number").unwrap();
+        cx.simulate_click(page_number.center(), Default::default());
+        cx.simulate_input("2");
+        cx.simulate_keystrokes("enter");
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert_eq!(app.page, 1);
+            assert!(app.editor.read(cx).vertical_metrics().0 > 10.);
+        });
+        let source = cx.debug_bounds("source-pane").unwrap().center();
+        cx.simulate_event(wheel(source, 90000.));
+        cx.update(|_, cx| assert_eq!(view.read(cx).paper_scroll.offset().y, px(0.)));
     }
 }

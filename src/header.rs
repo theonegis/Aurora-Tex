@@ -1,8 +1,52 @@
-use crate::Workspace;
+use crate::{settings::Settings, Workspace};
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::tooltip::Tooltip;
+use gpui_component::{tooltip::Tooltip, InteractiveElementExt};
 
 pub const HEIGHT: f32 = 42.;
+const MAC_TITLE: f32 = 32.;
+
+impl Settings {
+    // Opaque material: tint only the header. No desktop capture or compositor effects.
+    fn header_stops(&self, active: bool) -> [Rgba; 2] {
+        if !self.mica {
+            return [rgb(if self.dark() { 0x303947 } else { 0xffffff }); 2];
+        }
+        let accent = self.accent();
+        let mut neighbor = Hsla::from(accent);
+        neighbor.h = (neighbor.h + 0.115).fract();
+        let strength = if active { 1. } else { 0.32 };
+        let (base, left, right) = if self.dark() {
+            (rgb(0x252e3b), 0.18, 0.10)
+        } else {
+            (rgb(0xf8fafd), 0.22, 0.11)
+        };
+        [
+            base.blend(Rgba {
+                a: left * strength,
+                ..accent
+            }),
+            base.blend(Rgba {
+                a: right * strength,
+                ..neighbor.into()
+            }),
+        ]
+    }
+    pub fn header_background(&self, active: bool) -> Background {
+        let [left, right] = self.header_stops(active);
+        linear_gradient(
+            104.,
+            linear_color_stop(left, 0.),
+            linear_color_stop(right, 1.),
+        )
+    }
+    pub fn header_accent(&self) -> Rgba {
+        if self.dark() {
+            self.accent()
+        } else {
+            self.accent().blend(rgba(0x081b2b60))
+        }
+    }
+}
 
 // GPUI paints an SVG only when its own style supplies a mask color.
 pub fn glyph(path: &'static str, size: f32, color: Rgba) -> Svg {
@@ -16,13 +60,23 @@ pub fn glyph(path: &'static str, size: f32, color: Rgba) -> Svg {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Chrome {
     Native,
+    Mac,
     Windows,
     Linux,
 }
 
 impl Chrome {
+    pub fn title_height(self, window: &Window) -> f32 {
+        if self == Self::Mac && !window.is_fullscreen() {
+            MAC_TITLE
+        } else {
+            0.
+        }
+    }
     pub fn current(window: &Window) -> Self {
-        if cfg!(target_os = "windows") {
+        if cfg!(target_os = "macos") {
+            Self::Mac
+        } else if cfg!(target_os = "windows") {
             Self::Windows
         } else if cfg!(target_os = "linux")
             && matches!(window.window_decorations(), Decorations::Client { .. })
@@ -35,6 +89,46 @@ impl Chrome {
 }
 
 impl Workspace {
+    pub fn header(&self, chrome: Chrome, tools: Div, w: &Window) -> Div {
+        let s = self.style_settings();
+        let title = chrome.title_height(w);
+        let sheen = if s.dark() { 0xffffff0a } else { 0xffffff50 };
+        let stroke = if s.dark() { 0xffffff20 } else { 0x1e395822 };
+        // One continuous background under both rows. AppKit owns the traffic lights.
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .relative()
+            .h(px(HEIGHT + title))
+            .bg(s.header_background(w.is_window_active()))
+            .when(s.mica, |v| {
+                v.child(div().absolute().inset_0().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgba(sheen), 0.),
+                    linear_color_stop(rgba(0xffffff00), 1.),
+                )))
+            })
+            .when(title > 0., |v| {
+                v.child(
+                    div()
+                        .id("mac-title")
+                        .debug_selector(|| "mac-title".into())
+                        .flex()
+                        .h(px(title))
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(self.icon_ink())
+                        .window_control_area(WindowControlArea::Drag)
+                        .on_double_click(|_, w, _| w.titlebar_double_click())
+                        .child("AuroraTex"),
+                )
+            })
+            .child(tools.border_b_1().border_color(rgba(stroke)))
+    }
     // Limit dragging to the blank region, keeping all tool buttons independent.
     pub fn header_space(&self, chrome: Chrome, cx: &Context<Self>) -> Div {
         div()
@@ -156,6 +250,58 @@ mod tests {
     use resvg::{tiny_skia, usvg};
 
     #[test]
+    fn material_contrast() {
+        use crate::settings::{Appearance, Settings, THEMES};
+        fn luminance(color: gpui::Rgba) -> f32 {
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+        }
+        let ratio = |a, b| {
+            let (a, b) = (luminance(a), luminance(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for theme in 0..THEMES.len() {
+            for appearance in [Appearance::Light, Appearance::Dark] {
+                let mut s = Settings {
+                    theme,
+                    appearance,
+                    ..Default::default()
+                };
+                let icon = rgb(if s.dark() { 0xe0e7f0 } else { 0x34495e });
+                let fill = s.header_accent();
+                assert!(
+                    ratio(fill, rgb(if s.dark() { 0x182534 } else { 0xffffff })) >= 4.5,
+                    "{theme} {appearance:?} primary"
+                );
+                assert_ne!(s.header_stops(true), s.header_stops(false));
+                for active in [true, false] {
+                    for stop in s.header_stops(active) {
+                        assert!(ratio(icon, stop) >= 4.5, "{theme} {appearance:?} icon");
+                        let hover = stop.blend(gpui::Rgba {
+                            a: 0.20,
+                            ..s.accent()
+                        });
+                        assert!(
+                            ratio(fill, hover) >= 3.0,
+                            "{theme} {appearance:?} hover {}",
+                            ratio(fill, hover)
+                        );
+                    }
+                }
+                s.mica = false;
+                assert_eq!(s.header_stops(true), s.header_stops(false));
+                assert_eq!(s.header_stops(true)[0], s.header_stops(true)[1]);
+            }
+        }
+    }
+
+    #[test]
     fn visible_glyphs() {
         for path in [
             "icons/plus.svg",
@@ -211,11 +357,14 @@ mod tests {
     fn header_layout(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         // GPUI records debug bounds for the lifetime of a test window.
-        for chrome in [Chrome::Windows, Chrome::Linux, Chrome::Native] {
+        for chrome in [Chrome::Windows, Chrome::Linux, Chrome::Mac, Chrome::Native] {
             let (_, cx) = cx.add_window_view(|w, cx| {
                 let view = cx.new(|cx| {
                     let mut app = Workspace::new(w, cx);
                     app.test_chrome = Some(chrome);
+                    app.settings.english = true;
+                    app.settings.ui_size = 18;
+                    app.active.format = crate::Format::Latex;
                     app
                 });
                 Root::new(view, w, cx)
@@ -227,9 +376,16 @@ mod tests {
             let header = cx.debug_bounds("header").unwrap();
             assert_eq!(header.size.height, px(HEIGHT));
             let gap = cx.debug_bounds("header-space").unwrap();
-            assert!(gap.size.width > px(32.));
+            assert!(gap.size.width > px(32.), "{chrome:?} {gap:?}");
             let close = cx.debug_bounds("icons/window-close.svg");
-            if chrome == Chrome::Native {
+            if chrome == Chrome::Mac {
+                let title = cx.debug_bounds("mac-title").unwrap();
+                assert_eq!(title.size.height, px(super::MAC_TITLE));
+                assert_eq!(title.bottom(), header.top());
+            } else {
+                assert_eq!(header.top(), px(0.));
+            }
+            if matches!(chrome, Chrome::Mac | Chrome::Native) {
                 assert!(close.is_none());
                 continue;
             }

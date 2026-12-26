@@ -58,23 +58,32 @@ impl Workspace {
     }
     pub fn name_bar(&self, cx: &Context<Self>) -> Div {
         let r = row()
-            .h(px(38.))
+            .debug_selector(|| "document-strip".into())
+            .h(px(workbench::STRIP))
+            .bg(self.well())
             .flex_shrink_0()
-            .px_2()
+            .px_1()
             .border_b_1()
             .border_color(self.line());
         if let Some((input, _)) = &self.rename {
             return r
                 .child(div().flex_1().min_w_0().child(Input::new(input)))
-                .child(self.icon("icons/check.svg", "确认改名", Command::CommitName, cx))
-                .child(self.icon("icons/close.svg", "取消", Command::CancelName, cx));
+                .child(self.icon(
+                    "phosphor-regular/check",
+                    "确认改名",
+                    Command::CommitName,
+                    cx,
+                ))
+                .child(self.icon("phosphor-regular/x", "取消", Command::CancelName, cx));
         }
         let mut docs: Vec<_> = self.documents().collect();
         docs.sort_by_key(|d| d.id);
         let accent = self.settings.accent();
-        let tint = Rgba { a: 0.10, ..accent };
+        let tint = self.tint();
         let mut tabs = row()
-            .gap_1()
+            .h_full()
+            .text_size(px(13.))
+            .gap(px(2.))
             .flex_1()
             .min_w_0()
             .id("documents")
@@ -95,17 +104,25 @@ impl Workspace {
                 row()
                     .gap_1()
                     .px_2()
-                    .h(px(33.))
+                    .h_full()
                     .flex_shrink_0()
-                    .rounded_md()
-                    .when(id == self.id, |v| {
-                        v.bg(tint)
-                            .text_color(accent)
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
+                    .border_b_2()
+                    .border_color(transparent_black())
+                    .text_color(self.muted_ink())
+                    .when_else(
+                        id == self.id,
+                        |v| {
+                            v.bg(self.surface())
+                                .border_color(accent)
+                                .text_color(self.icon_ink())
+                                .font_weight(FontWeight::SEMIBOLD)
+                        },
+                        |v| v.hover(move |v| v.bg(tint)),
+                    )
                     .child(
                         row()
                             .id(("document", id))
+                            .h_full()
                             .gap_1()
                             .cursor_pointer()
                             .tooltip(move |w, cx| {
@@ -118,8 +135,10 @@ impl Workspace {
                                 }
                             }))
                             .child(doc.format.badge())
-                            .child(div().max_w(px(175.)).truncate().child(name))
-                            .when(doc.dirty(cx), |v| v.child("•")),
+                            .child(div().max_w(px(155.)).truncate().child(name))
+                            .when(doc.dirty(cx), |v| {
+                                v.child(div().size(px(6.)).rounded_full().bg(accent))
+                            }),
                     )
                     .child(
                         row()
@@ -129,7 +148,7 @@ impl Workspace {
                             .rounded_md()
                             .cursor_pointer()
                             .hover(move |b| b.bg(Rgba { a: 0.22, ..accent }))
-                            .child(glyph("icons/close.svg", 14., self.icon_ink()))
+                            .child(glyph("phosphor-regular/x", 13., self.muted_ink()))
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.handle(Command::CloseDoc(id), w, cx)
                             })),
@@ -141,38 +160,59 @@ impl Workspace {
     pub fn sidebar(&self, cx: &Context<Self>) -> Div {
         let accent = self.settings.accent();
         let tint = Rgba { a: 0.12, ..accent };
+        let empty = |path, message: &'static str| {
+            column()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_8()
+                .text_center()
+                .text_color(self.muted_ink())
+                .child(glyph(path, 28., self.muted_ink()))
+                .child(self.tr(message))
+        };
         let mut tabs = row()
-            .h(px(44.))
-            .px_2()
-            .gap_1()
+            .debug_selector(|| "sidebar-strip".into())
+            .h(px(workbench::STRIP))
+            .px_1()
+            .gap(px(2.))
+            .bg(self.surface())
             .flex_shrink_0()
             .border_b_1()
             .border_color(self.line());
-        for (i, (kind, label)) in [
-            (Tab::Outline, "目录"),
-            (Tab::Files, "文件"),
-            (Tab::Issues, "问题"),
+        for (i, (kind, label, icon)) in [
+            (Tab::Outline, "目录", "phosphor-regular/tree-structure"),
+            (Tab::Files, "文件", "phosphor-regular/folder-open"),
+            (Tab::Issues, "问题", "phosphor-regular/warning-circle"),
         ]
         .into_iter()
         .enumerate()
         {
+            let selected = kind == self.tab;
+            let ink = if selected { accent } else { self.muted_ink() };
             tabs = tabs.child(
                 row()
                     .id(("tab", i))
+                    .gap(px(4.))
+                    .h(px(28.))
                     .flex_1()
                     .justify_center()
                     .rounded_md()
-                    .py_1()
-                    .text_sm()
+                    .text_size(px(12.))
+                    .text_color(ink)
                     .cursor_pointer()
-                    .when(kind == self.tab, |d| {
-                        d.bg(tint).text_color(accent).font_weight(FontWeight::BOLD)
-                    })
+                    .when(selected, |d| d.bg(tint).font_weight(FontWeight::SEMIBOLD))
                     .hover(move |d| d.bg(tint))
-                    .child(if kind == Tab::Issues && !self.issues.is_empty() {
-                        format!("{} {}", self.tr("问题"), self.issues.len())
-                    } else {
-                        self.tr(label).into()
+                    .child(glyph(icon, 16., ink))
+                    .child(self.tr(label))
+                    .when(kind == Tab::Issues && !self.issues.is_empty(), |v| {
+                        v.child(div().size(px(6.)).rounded_full().bg(rgb(
+                            if self.preview.is_some() {
+                                0xd98534
+                            } else {
+                                0xda5456
+                            },
+                        )))
                     })
                     .on_click(
                         cx.listener(move |app, _, w, cx| app.handle(Command::Tab(kind), w, cx)),
@@ -201,11 +241,10 @@ impl Workspace {
         match self.tab {
             Tab::Outline => {
                 if self.headings.is_empty() {
-                    list = list.child(
-                        div()
-                            .p_3()
-                            .child(self.tr("添加章节标题后，目录会自动更新。")),
-                    );
+                    list = list.child(empty(
+                        "phosphor-regular/file-text",
+                        "添加章节标题后，目录会自动更新。",
+                    ));
                 }
                 let current = self.editor.read(cx).cursor_position().line as usize;
                 let active = self.headings.iter().rposition(|h| h.line <= current);
@@ -214,14 +253,27 @@ impl Workspace {
                     list = list.child(
                         row()
                             .id(("heading", i))
-                            .pl(px(8. + 12. * h.depth.min(7) as f32))
+                            .pl(px(7. + 12. * h.depth.min(7) as f32))
                             .pr_2()
-                            .py_2()
+                            .gap(px(7.))
+                            .h(px(32.))
+                            .mb(px(2.))
                             .rounded_md()
+                            .when(h.depth == 0, |v| v.font_weight(FontWeight::SEMIBOLD))
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(if active == Some(i) {
+                                        accent
+                                    } else {
+                                        self.muted_ink()
+                                    })
+                                    .child(format!("H{}", h.depth + 1)),
+                            )
                             .cursor_pointer()
                             .when(active == Some(i), |d| d.bg(tint).text_color(accent))
                             .hover(move |d| d.bg(tint))
-                            .child(div().flex_1().truncate().child(h.title.clone()))
+                            .child(div().min_w_0().flex_1().truncate().child(h.title.clone()))
                             .child(div().text_xs().opacity(0.65).child((line + 1).to_string()))
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.handle(Command::Jump(line), w, cx)
@@ -235,7 +287,12 @@ impl Workspace {
                         .p_2()
                         .child(self.button("folder", "选择文件夹", Command::Folder, false, cx))
                         .child(spacer())
-                        .child(self.button("refresh", "刷新", Command::Refresh, false, cx)),
+                        .child(self.icon(
+                            "phosphor-regular/arrows-clockwise",
+                            "刷新",
+                            Command::Refresh,
+                            cx,
+                        )),
                 );
                 if let Some(root) = &self.project.folder {
                     pane = pane.child(
@@ -252,7 +309,8 @@ impl Workspace {
                             ),
                     );
                     if self.project.files.is_empty() {
-                        list = list.child(self.tr("此目录没有支持的文稿"));
+                        list =
+                            list.child(empty("phosphor-regular/file-text", "此目录没有支持的文稿"));
                     }
                     for (i, path) in self.project.files.iter().enumerate() {
                         let format = Format::detect(path).unwrap();
@@ -321,12 +379,15 @@ impl Workspace {
                         );
                     }
                 } else {
-                    list = list.child(self.tr("选择项目目录后，点击星标指定 LaTeX 主文件。"));
+                    list = list.child(empty(
+                        "phosphor-regular/folder-open",
+                        "选择项目目录后，点击星标指定 LaTeX 主文件。",
+                    ));
                 }
             }
             Tab::Issues => {
                 if self.issues.is_empty() {
-                    list = list.child(div().p_3().child(self.tr("暂无编译问题")));
+                    list = list.child(empty("phosphor-regular/check-circle", "暂无编译问题"));
                 }
                 for (i, item) in self.issues.iter().enumerate() {
                     let file = item
@@ -341,6 +402,7 @@ impl Workspace {
                     list = list.child(
                         column()
                             .id(("issue", i))
+                            .bg(self.surface())
                             .p_3()
                             .mb_2()
                             .rounded_lg()
