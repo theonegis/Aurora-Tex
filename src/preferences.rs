@@ -1,9 +1,11 @@
+mod about;
 use super::*;
 use crate::{
     header::glyph,
     settings::{Appearance, THEMES},
     view::{column, row, spacer},
 };
+pub use about::AboutDetail;
 use gpui::prelude::FluentBuilder;
 use gpui_component::tooltip::Tooltip;
 #[derive(Clone, Copy, PartialEq)]
@@ -13,6 +15,7 @@ pub enum Category {
     Markdown,
     Typst,
     Latex,
+    About,
 }
 impl Category {
     fn info(self) -> (&'static str, &'static str) {
@@ -22,6 +25,7 @@ impl Category {
             Self::Markdown => ("Markdown", "simple/markdown"),
             Self::Typst => ("Typst", "simple/typst"),
             Self::Latex => ("LaTeX", "simple/latex"),
+            Self::About => ("关于 AuroraTex", "phosphor-regular/info"),
         }
     }
 }
@@ -825,11 +829,15 @@ impl Workspace {
             Category::Markdown,
             Category::Typst,
             Category::Latex,
+            Category::About,
         ]
         .into_iter()
         .enumerate()
         {
             let (label, icon) = cat.info();
+            if cat == Category::About {
+                nav = nav.child(div().h(px(1.)).my_2().bg(self.line()));
+            }
             if i == 0 || i == 2 {
                 nav = nav.child(
                     div()
@@ -861,6 +869,7 @@ impl Workspace {
                         19.,
                         if selected { accent } else { self.muted_ink() },
                     ))
+                    .when(cat == Category::About, |v| v.text_size(px(14.)))
                     .child(self.tr(label))
                     .on_click(
                         cx.listener(move |app, _, w, cx| app.handle(Command::Category(cat), w, cx)),
@@ -885,6 +894,7 @@ impl Workspace {
                 ),
             Category::Typst => self.typst_page(cx),
             Category::Latex => self.latex_page(cx),
+            Category::About => self.about_page(cx),
         };
         let content = column()
             .debug_selector(|| "pref-detail".into())
@@ -907,9 +917,10 @@ impl Workspace {
             .min_h_0()
             .track_focus(&self.settings_focus)
             .id("settings-panel")
+            .relative()
             .on_key_down(cx.listener(|app, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key == "escape" {
-                    if app.font_list.take().is_some() {
+                    if app.about_detail.take().is_some() || app.font_list.take().is_some() {
                         cx.notify();
                     } else {
                         app.handle(Command::Preferences, w, cx);
@@ -927,12 +938,13 @@ impl Workspace {
                     .overflow_y_scroll()
                     .child(content),
             )
+            .when_some(self.about_detail, |v, d| v.child(self.about_overlay(d, cx)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Category;
+    use super::{AboutDetail, Category};
     use crate::{settings::Appearance, Command, Root, Workspace};
     use gpui::{px, size, AppContext, TestAppContext};
 
@@ -985,6 +997,7 @@ mod tests {
             ("nav-2", Category::Markdown),
             ("nav-3", Category::Typst),
             ("nav-4", Category::Latex),
+            ("nav-5", Category::About),
         ] {
             let target = cx.debug_bounds(name).unwrap().center();
             cx.simulate_click(target, Default::default());
@@ -1001,6 +1014,37 @@ mod tests {
                     "{sample:?} {frame:?}"
                 );
             }
+        }
+        let wechat = cx.debug_bounds("wechat").unwrap();
+        let alipay = cx.debug_bounds("alipay").unwrap();
+        assert!(
+            wechat.right() <= alipay.left() && alipay.right() <= detail.right(),
+            "{wechat:?} {alipay:?} {detail:?}"
+        );
+        for (id, expected) in [
+            ("wechat", AboutDetail::WeChat),
+            ("alipay", AboutDetail::Alipay),
+            ("view-license", AboutDetail::License),
+        ] {
+            let target = cx.debug_bounds(id).unwrap().center();
+            cx.simulate_click(target, Default::default());
+            cx.update(|_, cx| {
+                assert!(
+                    view.read(cx).about_detail == Some(expected),
+                    "{id} {target:?}"
+                )
+            });
+            let modal = cx.debug_bounds("about-overlay").unwrap();
+            assert!(
+                modal.top() >= px(42.)
+                    && modal.bottom() <= px(580.)
+                    && modal.size.height > px(360.),
+                "{modal:?}"
+            );
+            cx.simulate_keystrokes("escape");
+            cx.update(|_, cx| {
+                assert!(view.read(cx).preferences && view.read(cx).about_detail.is_none())
+            });
         }
         cx.simulate_keystrokes("escape");
         cx.update(|_, cx| {

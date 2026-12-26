@@ -14,6 +14,18 @@ impl Workspace {
                 "Keep the editor and PDF preview in sync."
             }
             "复制路径" => "Copy path",
+            "关于 AuroraTex" => "About AuroraTex",
+            "作者" => "Author",
+            "联系方式" => "Contact",
+            "个人主页" => "Website",
+            "项目主页" => "Repository",
+            "版权声明" => "Copyright",
+            "支持作者" => "Support the author",
+            "微信" => "WeChat Pay",
+            "支付宝" => "Alipay",
+            "查看许可证" => "View license",
+            "欢迎自愿打赏，支持 Aurora 系列工具的开发。点击收款码可放大。" => "Support the development of Aurora apps with an optional tip. Click a code to enlarge it.",
+            "商业使用请联系作者获取书面授权。" => "Contact the author for written commercial licensing.",
             "外观" => "Appearance",
             "外观模式" => "Color mode",
             "工作区" => "Workspace",

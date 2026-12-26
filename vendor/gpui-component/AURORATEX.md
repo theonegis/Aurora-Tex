@@ -1,8 +1,10 @@
 Derived from the published Apache-2.0 crate gpui-component 0.5.1, SHA-256
 d021d46b4088d3d93a57ccdf443da85695a77272108caca2f6fe5369f584966a.
 The source, locales, normalized manifest, README and license are included for offline builds.
-AuroraTex adds four public InputState methods at the end of src/input/state.rs to read
+AuroraTex adds public InputState methods at the end of src/input/state.rs to read
 the actual viewport and wrapped line heights, scroll without moving the caret, and
 update tab width in place. Recheck these methods when upgrading the dependency.
 The two highlighter modules omit deprecated std::usize imports.
 AuroraTex also sizes the line number gutter by digit count and increases the text gap in src/input/element.rs.
+InputState::source_colors caches syntax ranges until the next edit. The input element
+applies light or dark colors to visible text and keeps the IME underline separate.

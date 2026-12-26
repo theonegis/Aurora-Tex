@@ -85,6 +85,12 @@ cargo test --locked
 
 输入法自动化测试覆盖 GPUI 组合文本接口，Linux 桌面实机兼容性仍需验证。
 
+## 软件信息与许可
+
+在「设置 → 关于 AuroraTex」查看版本、作者联系方式、个人主页和许可证。若希望支持后续开发，可以点击微信或支付宝收款码放大查看。打赏完全自愿。
+
+AuroraTex 采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。商业使用请参阅[商业授权说明](COMMERCIAL-LICENSE.md)。第三方组件和资源保留各自的许可，包括 [GPUI Component](vendor/gpui-component/LICENSE-APACHE) 及下方列出的图标。
+
 ## 致谢
 
 感谢 [FeatherTex](https://github.com/framrt/FeatherTex) 的作者和贡献者。AuroraTex 的源码编辑与预览分栏、编译和导出流程参考了 FeatherTex 的部分交互设计。AuroraTex 使用 GPUI 独立实现，界面与主题设计借鉴 AuroraPDF。

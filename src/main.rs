@@ -150,6 +150,7 @@ struct Workspace {
     fonts: Vec<String>,
     font_list: Option<Family>,
     category: preferences::Category,
+    about_detail: Option<preferences::AboutDetail>,
     sample: preferences::Sample,
     settings_focus: FocusHandle,
     workspace_focus: FocusHandle,
@@ -250,6 +251,7 @@ impl Workspace {
             fonts,
             font_list: None,
             category: preferences::Category::Appearance,
+            about_detail: None,
             sample: Default::default(),
             settings_focus: cx.focus_handle(),
             workspace_focus: cx.focus_handle(),
@@ -502,6 +504,7 @@ impl Workspace {
                 | Command::FromTemplate(..)
         )
         .then(|| self.location(cx));
+        self.about_detail = None;
         let was_open = self.preferences;
         if let Err(e) = self.run(cmd, w, cx) {
             self.status = format!("{e:#}");

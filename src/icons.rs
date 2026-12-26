@@ -10,6 +10,9 @@ macro_rules! icons {
     }
 }
 icons!(
+    "phosphor-regular/info",
+    "phosphor-regular/heart",
+    "phosphor-regular/arrow-square-out",
     "phosphor-regular/book-open",
     "phosphor-regular/graduation-cap",
     "phosphor-regular/presentation-chart",
