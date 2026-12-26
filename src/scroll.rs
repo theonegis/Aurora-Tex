@@ -1,12 +1,16 @@
 //! Per-document scroll mapping. The two panes share a piecewise linear curve.
 //! Sample actual offsets after layout, including keyboard and scrollbar scrolling.
 use super::*;
+use crate::anchors::Anchor;
 
 pub const GAP: f32 = 12.;
 #[derive(Default)]
 pub struct Linked {
     last: Option<Metrics>,
-    anchors: Vec<crate::anchors::Anchor>,
+    anchors: Arc<[Anchor]>,
+    target: Option<Anchor>,
+    pub marker: Option<Anchor>,
+    flash: Option<Task<()>>,
     curve: Vec<(f32, f32)>,
     tops: Vec<f32>,
     pub go: Option<usize>,
@@ -50,7 +54,9 @@ impl Document {
                 (image, aspect)
             })
             .collect();
-        self.linked.anchors = std::mem::take(&mut out.anchors);
+        self.linked.anchors = std::mem::take(&mut out.anchors).into();
+        self.linked.marker = None;
+        self.linked.target = None;
         self.linked.last_reset();
     }
     fn compute_curve(&mut self, m: Metrics, cx: &App) {
@@ -78,10 +84,15 @@ impl Document {
         let mut points = vec![(0., 0.)];
         if !self.linked.anchors.is_empty() {
             let mut candidates = Vec::new();
-            for a in &self.linked.anchors {
+            let mut prev = None;
+            for a in self.linked.anchors.iter() {
+                if prev == Some((a.line, a.page, a.y)) {
+                    continue;
+                }
                 if a.file.is_some() && a.file != self.path {
                     continue;
                 }
+                prev = Some((a.line, a.page, a.y));
                 if let (Some(&row), Some(&top)) = (rows.get(a.line), tops.get(a.page)) {
                     // Align the reading line near the upper third of each pane.
                     let x = row - m.source_height * 0.3;
@@ -105,6 +116,117 @@ impl Document {
     }
 }
 impl Workspace {
+    fn highlight_pdf(&mut self, a: Anchor, cx: &mut Context<Self>) {
+        let id = self.id;
+        self.linked.marker = Some(a);
+        self.linked.flash = Some(cx.spawn(async move |app, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            let _ = app.update(cx, |app, cx| {
+                app.for_document(id, |app, _| app.linked.marker = None);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+    pub fn reveal_pdf(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        let pos = self.editor.read(cx).cursor_position();
+        let a = self
+            .linked
+            .anchors
+            .iter()
+            .filter(|a| a.file.is_none() || a.file == self.path)
+            .min_by_key(|a| {
+                (
+                    a.line.abs_diff(pos.line as usize),
+                    a.column.abs_diff(pos.character as usize),
+                )
+            })
+            .filter(|_| self.preview.is_some())
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("{}", self.tr("当前预览没有可用的源码位置")))?;
+        self.nav.restore = None;
+        self.panels[2] = true;
+        self.linked.go = None;
+        self.linked.target = Some(a.clone());
+        self.highlight_pdf(a, cx);
+        Ok(())
+    }
+    pub fn jump_source(
+        &mut self,
+        page: usize,
+        position: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let Some(bounds) = self.paper_scroll.bounds_for_item(page) else {
+            return Ok(());
+        };
+        let p = position - bounds.origin - self.paper_scroll.offset();
+        let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        let score = |a: &Anchor| {
+            let dy = (a.y * height - f32::from(p.y) - width * 0.005).abs();
+            let dx = (a.x * width - f32::from(p.x)).abs();
+            // Choose the closest baseline first, then the closest glyph on it.
+            (dy * 3. + dx.min(width * 0.035)) + dx * 0.005
+        };
+        let a = self
+            .linked
+            .anchors
+            .iter()
+            .filter(|a| a.page == page)
+            .min_by(|a, b| score(a).total_cmp(&score(b)))
+            .filter(|_| self.preview.is_some())
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("{}", self.tr("当前预览没有可用的源码位置")))?;
+        let before = self.location(cx);
+        if let Some(path) = a.file.as_ref().filter(|p| Some(*p) != self.path.as_ref()) {
+            let path = path.canonicalize()?;
+            let main = self
+                .project
+                .target(self.path.as_deref())
+                .ok_or_else(|| anyhow::anyhow!("Missing main file"))?
+                .to_owned();
+            anyhow::ensure!(
+                main.parent().is_some_and(|root| path.starts_with(root))
+                    && Format::detect(&path) == Some(Format::Latex),
+                "{}",
+                self.tr("请选择项目中的文件")
+            );
+            let shared = self.project.master.as_ref() == Some(&main);
+            let (preview, images, anchors, zoom) = (
+                self.preview.clone(),
+                self.images.clone(),
+                self.linked.anchors.clone(),
+                self.zoom,
+            );
+            self.open(path, w, cx)?;
+            if shared {
+                self.images = images;
+                self.preview = preview;
+                self.linked.anchors = anchors;
+                self.linked.last_reset();
+                self.zoom = zoom;
+                self.linked.target = Some(a.clone());
+            }
+        }
+        self.nav.restore = None;
+        self.panels[1] = true;
+        self.editor.update(cx, |e, cx| {
+            e.set_cursor_position(
+                gpui_component::input::Position::new(a.line as u32, a.column as u32),
+                w,
+                cx,
+            )
+        });
+        self.remember(before, cx);
+        self.status = format!("已定位到第 {} 行", a.line + 1);
+        if self.preview.is_some() {
+            self.highlight_pdf(a, cx);
+        }
+        Ok(())
+    }
     pub fn page_width(&self, w: &Window) -> f32 {
         (self.preview_width(w) - 32.).max(80.) * self.zoom as f32 / 100.
     }
@@ -142,7 +264,7 @@ impl Workspace {
             paper_max: f32::from(handle.max_offset().height),
             paper_height: f32::from(handle.bounds().size.height),
         };
-        if self.linked.last == Some(m) && self.linked.go.is_none() {
+        if self.linked.last == Some(m) && self.linked.go.is_none() && self.linked.target.is_none() {
             return;
         }
         let last = self.linked.last;
@@ -178,6 +300,16 @@ impl Workspace {
                 }
             } else {
                 m.paper = map(&self.linked.curve, m.source, false);
+            }
+        }
+        if let Some(a) = self.linked.target.take() {
+            if let Some(top) = self.linked.tops.get(a.page) {
+                m.paper = (top + a.y * width * self.images[a.page].1 - m.paper_height * 0.3)
+                    .clamp(0., m.paper_max);
+                let x = (a.x * width + 16. - f32::from(handle.bounds().size.width) * 0.5)
+                    .clamp(0., f32::from(handle.max_offset().width));
+                handle.set_offset(point(px(-x), handle.offset().y));
+                cx.notify();
             }
         }
         if (f32::from(handle.offset().y) + m.paper).abs() > 0.1 {
@@ -335,5 +467,126 @@ mod tests {
         let source = cx.debug_bounds("source-pane").unwrap().center();
         cx.simulate_event(wheel(source, 90000.));
         cx.update(|_, cx| assert_eq!(view.read(cx).paper_scroll.offset().y, px(0.)));
+
+        // Reveal a later page with linking off, then double click after scrolling.
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.settings.linked_scroll = false;
+                app.jump(140, w, cx);
+                app.reveal_pdf(cx).unwrap();
+                assert!(app.linked.marker.as_ref().unwrap().line.abs_diff(140) <= 2);
+            })
+        });
+        cx.run_until_parked();
+        let mut position = paper;
+        let mut expected = 0;
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert!(app.paper_scroll.offset().y < px(-50.));
+            let marker = app.linked.marker.as_ref().unwrap();
+            let bounds = app.paper_scroll.bounds_for_item(marker.page).unwrap();
+            let anchor = app
+                .linked
+                .anchors
+                .iter()
+                .find(|a| {
+                    a.page == marker.page
+                        && a.line > marker.line + 1
+                        && a.line < marker.line + 14
+                        && a.y > marker.y
+                        && a.y < marker.y + 0.13
+                        && a.x > 0.05
+                        && a.x < 0.9
+                        && (format != Format::Typst || a.column > 1)
+                })
+                .expect("a visible second line");
+            expected = anchor.line;
+            position = bounds.origin
+                + app.paper_scroll.offset()
+                + point(
+                    bounds.size.width * anchor.x,
+                    bounds.size.height * anchor.y - bounds.size.width * 0.005,
+                );
+            assert!(
+                app.paper_scroll.bounds().contains(&position),
+                "{position:?} {bounds:?} {marker:?} {anchor:?}"
+            );
+        });
+        cx.simulate_event(gpui::MouseDownEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            modifiers: Default::default(),
+            first_mouse: false,
+        });
+        cx.simulate_event(gpui::MouseUpEvent {
+            position,
+            button: gpui::MouseButton::Left,
+            click_count: 2,
+            modifiers: Default::default(),
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            let pos = app.editor.read(cx).cursor_position();
+            assert_eq!(pos.line as usize, expected, "{}", app.status);
+            if format == Format::Typst {
+                assert!(pos.character > 1);
+            }
+        });
+    }
+
+    #[gpui::test]
+    #[ignore = "requires TeX and Poppler"]
+    fn synctex_chapter_navigation(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let main = root.join("main.tex");
+        let sub = root.join("section.tex");
+        std::fs::write(
+            &main,
+            "\\documentclass{article}\n\\begin{document}\n\\input{section}\n\\end{document}",
+        )
+        .unwrap();
+        std::fs::write(&sub, "% test\nResearch results.\n\n").unwrap();
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.settings.latex_auto = false;
+                app.project = crate::project::Project::scan(root).unwrap();
+                app.project.master = Some(main.clone());
+                app.open(main, w, cx).unwrap();
+                app.build(cx);
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                let a = app
+                    .linked
+                    .anchors
+                    .iter()
+                    .find(|a| a.file.as_ref() == Some(&sub))
+                    .expect("chapter anchor");
+                let bounds = app.paper_scroll.bounds_for_item(a.page).unwrap();
+                let pos = bounds.origin + point(bounds.size.width * a.x, bounds.size.height * a.y);
+                let line = a.line;
+                app.jump_source(a.page, pos, w, cx).unwrap();
+                assert_eq!(app.path.as_ref(), Some(&sub));
+                assert_eq!(app.editor.read(cx).cursor_position().line as usize, line);
+                app.reveal_pdf(cx).unwrap();
+                assert_eq!(
+                    app.linked.marker.as_ref().unwrap().file.as_ref(),
+                    Some(&sub)
+                );
+            })
+        });
     }
 }

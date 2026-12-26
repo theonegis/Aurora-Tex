@@ -2213,6 +2213,28 @@ impl InputState {
         self
     }
 
+    pub fn is_composing(&self) -> bool {
+        self.ime_marked_range.is_some()
+    }
+
+    pub fn select_bytes(
+        &mut self,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selection_reversed = false;
+        self.move_to(range.start, None, cx);
+        self.select_to(range.end, cx);
+        self.focus(window, cx);
+    }
+
+    pub fn replace_document(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.history.break_group();
+        self.replace_text(text.to_owned(), window, cx);
+        self.history.break_group();
+    }
+
     pub fn scroll_vertical(&mut self, y: f32, cx: &mut Context<Self>) {
         let mut offset = self.scroll_handle.offset();
         offset.y = px(-y);

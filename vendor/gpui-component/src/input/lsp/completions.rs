@@ -147,6 +147,7 @@ impl InputState {
 
         let start_offset = menu.read(cx).trigger_start_offset.unwrap_or(start);
         if new_offset < start_offset {
+            _ = menu.update(cx, |menu, cx| menu.hide(cx));
             return;
         }
 

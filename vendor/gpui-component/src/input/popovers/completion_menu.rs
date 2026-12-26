@@ -282,7 +282,7 @@ impl CompletionMenu {
             return false;
         }
 
-        cx.propagate();
+        // The completion menu consumes handled keys, including Enter.
         if action.partial_eq(&input::Enter { secondary: false }) {
             self.on_action_enter(window, cx);
         } else if action.partial_eq(&input::Escape) {

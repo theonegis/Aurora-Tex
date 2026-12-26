@@ -465,12 +465,15 @@ name = "aurora-tex"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "biblatex",
  "dirs 5.0.1",
  "gpui",
  "gpui-component",
  "gpui-component-assets",
  "libc",
+ "lsp-types",
  "pulldown-cmark",
+ "regex",
  "resvg",
  "rfd",
  "serde",

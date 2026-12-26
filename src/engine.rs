@@ -117,6 +117,10 @@ fn paths() -> Vec<PathBuf> {
         .filter(|p| p.is_absolute())
         .collect::<Vec<_>>();
     #[cfg(unix)]
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join(".local/bin"));
+    }
+    #[cfg(unix)]
     dirs.extend(
         [
             "/Library/TeX/texbin",
@@ -258,6 +262,56 @@ pub fn project(
         preferred,
     )
 }
+// Use actual build products, including those emitted by a master document.
+fn run_bibliography(work: &Path, root: &Path) -> Result<Option<&'static str>> {
+    let aux = fs::read_to_string(work.join("aurora.aux")).unwrap_or_default();
+    let (exe, label) = if work.join("aurora.bcf").is_file() {
+        ("biber", "Biber")
+    } else if aux.lines().any(|l| l.starts_with(r"\bibdata{"))
+        && aux
+            .lines()
+            .any(|l| l.starts_with(r"\citation{") || l.starts_with(r"\@input{"))
+    {
+        ("bibtex", "BibTeX")
+    } else {
+        return Ok(None);
+    };
+    let mut command = Command::new(find(exe).with_context(|| format!("未检测到 {label}"))?);
+    command.env("PATH", env::join_paths(paths())?);
+    if exe == "biber" {
+        command
+            .current_dir(root)
+            .arg("--output-directory")
+            .arg(work)
+            .arg(work.join("aurora.bcf"));
+    } else {
+        command.current_dir(work).arg("aurora");
+        for key in ["BIBINPUTS", "BSTINPUTS"] {
+            let mut search = root.as_os_str().to_owned();
+            search.push(if cfg!(windows) { ";" } else { ":" });
+            search.push(env::var_os(key).unwrap_or_default());
+            command.env(key, search);
+        }
+    }
+    let result = command
+        .output()
+        .with_context(|| format!("启动 {label} 失败"))?;
+    if !result.status.success() || !work.join("aurora.bbl").is_file() {
+        let log = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let detail = log
+            .lines()
+            .find(|s| s.contains("ERROR") || s.contains("couldn't") || s.contains("not found"))
+            .or_else(|| log.lines().rev().find(|s| !s.trim().is_empty()))
+            .unwrap_or("No .bbl output");
+        anyhow::bail!("{label} · {detail}");
+    }
+    Ok(Some(label))
+}
+
 fn latex(
     source: &str,
     root: &Path,
@@ -270,7 +324,11 @@ fn latex(
     let input = tmp.join("aurora.tex");
     fs::write(&input, source)?;
     let mut warnings = vec![];
-    for _ in 0..2 {
+    let mut backend = None;
+    for pass in 0..3 {
+        if pass == 2 && backend.is_none() {
+            break;
+        }
         let mut command = Command::new(find(engine).context("引擎已移除")?);
         if let Some(dir) = overlay {
             let mut search = env::join_paths([dir, root])?;
@@ -315,6 +373,17 @@ fn latex(
         if !output.status.success() {
             return Err(crate::issues::latex(&log, root, main, overlay).into());
         }
+        if pass == 0 {
+            backend = run_bibliography(tmp, root).map_err(|err| {
+                crate::issues::Issues(vec![crate::issues::Issue {
+                    path: main.map(Path::to_owned),
+                    line: None,
+                    summary: "参考文献处理失败".into(),
+                    hint: "请检查文献库路径、引用键和文献工具版本。".into(),
+                    detail: format!("{err:#}"),
+                }])
+            })?;
+        }
     }
     let file = tmp.join("aurora.pdf");
     let pdf = fs::read(&file)?;
@@ -355,7 +424,7 @@ fn latex(
         warnings,
         pdf,
         pages,
-        engine: engine.into(),
+        engine: backend.map_or_else(|| engine.to_string(), |name| format!("{engine} + {name}")),
     })
 }
 
@@ -586,5 +655,48 @@ mod projects {
             .unwrap();
         let issues = e.downcast_ref::<crate::issues::Issues>().unwrap();
         assert_eq!(issues.0[0].line, Some(1));
+    }
+}
+
+#[test]
+#[ignore = "requires XeLaTeX, BibTeX, Biber and Poppler"]
+fn bibliography_backends() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = dir.path().join("main.tex");
+    fs::create_dir(dir.path().join("refs")).unwrap();
+    fs::write(dir.path().join("refs/library.bib"),"@book{tan2026, author={Tan, Zhenyu}, title={Aurora Research}, publisher={Aurora}, year={2026}}").unwrap();
+    for (backend, setup, print) in [
+        (
+            "BibTeX",
+            "",
+            r"\bibliographystyle{plain}\bibliography{refs/library}",
+        ),
+        (
+            "Biber",
+            r"\usepackage[backend=biber]{biblatex}
+\addbibresource{refs/library.bib}",
+            r"\printbibliography",
+        ),
+    ] {
+        let text=format!("\\documentclass{{article}}\n{setup}\n\\begin{{document}}\nStudy \\cite{{tan2026}}.\n{print}\n\\end{{document}}");
+        fs::write(&main, &text).unwrap();
+        let output = build(Format::Latex, text, Some(main.clone())).unwrap();
+        assert!(output.engine.ends_with(backend));
+        let pdf = dir.path().join("result.pdf");
+        fs::write(&pdf, output.pdf).unwrap();
+        let out = Command::new(find("pdftotext").unwrap())
+            .arg(&pdf)
+            .arg("-")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains("Aurora Research") && !text.contains("[?]"),
+            "{text}"
+        );
+        assert_eq!(
+            crate::latex_build::clean(&main).unwrap(),
+            "已清理当前文稿的编译目录"
+        );
     }
 }

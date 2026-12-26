@@ -216,9 +216,7 @@ impl Workspace {
                             .on_click(cx.listener(move |app, _, w, cx| match area {
                                 Min => w.minimize_window(),
                                 Max => w.zoom_window(),
-                                Close if app.documents().all(|d| d.confirm(app, cx)) => {
-                                    w.remove_window()
-                                }
+                                Close if app.confirm_exit(cx) => w.remove_window(),
                                 _ => {}
                             }))
                     },

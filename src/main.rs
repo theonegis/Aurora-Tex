@@ -1,6 +1,9 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod anchors;
+mod completion;
 mod documents;
+mod library;
+mod search;
 use documents::Document;
 mod engine;
 mod header;
@@ -18,6 +21,7 @@ mod markdown;
 use std::time::Duration;
 // Pinned chapters share a build directory, even if one of their tabs closes mid-build.
 static TEX_WORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+mod recovery;
 mod scroll;
 mod settings;
 mod syntax;
@@ -51,6 +55,8 @@ actions!(
         PreviousDocument,
         CloseDocument,
         GoToLine,
+        ProjectFind,
+        RevealPdf,
         FocusWriting
     ]
 );
@@ -86,9 +92,11 @@ enum Command {
     SubmitJump,
     ResetZoom,
     QuickSync,
+    Reveal,
     SelectDoc(usize),
     CloseDoc(usize),
     LinkedScroll,
+    Autosave,
     Lines,
     Wrap,
     Guides,
@@ -99,6 +107,12 @@ enum Command {
     Math,
     Insert(usize),
     Find,
+    SearchProject,
+    ReplaceAll,
+    Match(usize, usize),
+    ImportBib,
+    Reindex,
+    Cite(usize),
     Toggle(Panel),
     Tab(Tab),
     Folder,
@@ -139,6 +153,8 @@ struct Workspace {
     test_chrome: Option<header::Chrome>,
     header_press: Option<Point<Pixels>>,
     project: project::Project,
+    search: search::ProjectSearch,
+    library: library::Library,
     math_open: bool,
     typst_path: Option<PathBuf>,
     typst_version: String,
@@ -157,6 +173,8 @@ struct Workspace {
     preferences: bool,
     new_menu: bool,
     distributions: Vec<(PathBuf, PathBuf, Vec<&'static str>)>,
+    recovery: Option<recovery::Store>,
+    interval_input: Entity<InputState>,
     delay_input: Entity<InputState>,
 }
 impl Workspace {
@@ -168,15 +186,19 @@ impl Workspace {
         id: usize,
         settings: &Settings,
     ) -> (Entity<InputState>, Subscription) {
+        let weak = cx.weak_entity();
         let editor = cx.new(|cx| {
-            InputState::new(window, cx)
+            let mut state = InputState::new(window, cx)
                 .code_editor("text")
                 .source_colors(move |source| syntax::colors(format, source))
                 .line_number(settings.line_numbers)
                 .indent_guides(settings.guides)
                 .soft_wrap(settings.wrap)
                 .tab_size(documents::indent(settings))
-                .default_value(text)
+                .default_value(text);
+            state.lsp.completion_provider =
+                Some(std::rc::Rc::new(completion::Provider(format, weak)));
+            state
         });
         let sub = cx.subscribe(&editor, move |app, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -230,7 +252,14 @@ impl Workspace {
             .as_deref()
             .and_then(|p| system_typst::version(p).ok())
             .unwrap_or_default();
+        let interval_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(settings.save_interval.to_string())
+                .validate(|v, _| v.len() <= 4 && v.bytes().all(|b| b.is_ascii_digit()))
+        });
         let mut app = Self {
+            recovery: None,
+            interval_input,
             nav: Default::default(),
             active: Document::new(0, None, format, saved, window, &settings, cx),
             others: vec![],
@@ -243,6 +272,8 @@ impl Workspace {
             test_chrome: None,
             header_press: None,
             project: Default::default(),
+            search: search::ProjectSearch::new(window, cx),
+            library: library::Library::new(window, cx),
             tab: Tab::Outline,
             panels: [true, true, true],
             rename: None,
@@ -371,12 +402,23 @@ impl Workspace {
             "该文件已在其他标签中打开"
         );
         let text = self.editor.read(cx).value().to_string();
-        write_atomic(&path, text.as_bytes())?;
+        if self.path.as_ref() == Some(&path) {
+            recovery::save_unchanged(&path, &self.saved, &text)
+                .map_err(|_| anyhow::anyhow!("{}", self.tr("原文件发生变化或不可写，请另存为")))?;
+        } else {
+            write_atomic(&path, text.as_bytes())?;
+        }
         let changed = self.path.as_ref() != Some(&path);
         if changed {
             self.invalidate();
         }
         self.path = Some(path);
+        if let Some(store) = &self.recovery {
+            store.forget(self.id);
+        }
+        self.recovered = None;
+        self.review = false;
+        self.snapshot_revision = Some(self.revision);
         self.saved = text;
         self.status = "已保存".into();
         if changed {
@@ -451,7 +493,7 @@ impl Workspace {
                                 };
                                 app.page = app.page.min(out.pages.len().saturating_sub(1));
                                 app.set_pages(&mut out);
-                                app.preview = Some(out);
+                                app.preview = Some(Arc::new(out));
                             }
                             Err(e) => {
                                 app.preview = None;
@@ -494,7 +536,8 @@ impl Workspace {
     fn handle(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
         let before = matches!(
             cmd,
-            Command::File(_)
+            Command::Match(..)
+                | Command::File(_)
                 | Command::SelectDoc(_)
                 | Command::Issue(_)
                 | Command::Jump(_)
@@ -541,6 +584,7 @@ impl Workspace {
             Prompt(page) => self.open_prompt(page, w, cx),
             SubmitJump => self.submit_jump(w, cx),
             ResetZoom => self.zoom = 100,
+            Reveal => self.reveal_pdf(cx)?,
             QuickSync => {
                 self.settings.linked_scroll = !self.settings.linked_scroll;
                 self.active.linked.last_reset();
@@ -552,6 +596,7 @@ impl Workspace {
             LinkedScroll => self.draft.linked_scroll = !self.draft.linked_scroll,
             SelectDoc(id) => self.select_doc(id, w, cx),
             CloseDoc(id) => self.close_doc(id, w, cx),
+            Autosave => self.draft.autosave = !self.draft.autosave,
             Lines => self.draft.line_numbers = !self.draft.line_numbers,
             Wrap => self.draft.wrap = !self.draft.wrap,
             Guides => self.draft.guides = !self.draft.guides,
@@ -634,7 +679,16 @@ impl Workspace {
                     self.status = "请保留编辑器或预览".into();
                 }
             }
+            ImportBib => self.import_bib(cx),
+            Reindex => self.refresh_library(cx),
+            Cite(i) => self.cite(i, w, cx),
+            SearchProject => self.search_project(cx),
+            ReplaceAll => self.replace_project(w, cx)?,
+            Match(i, j) => self.visit_match(i, j, w, cx)?,
             Tab(tab) => {
+                if tab == sidebar::Tab::Search {
+                    self.search.query.update(cx, |e, cx| e.focus(w, cx));
+                }
                 self.nav.restore = None;
                 self.tab = tab;
                 self.panels[0] = true;
@@ -643,6 +697,7 @@ impl Workspace {
             Folder => {
                 if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                     self.project = project::Project::scan(folder)?;
+                    self.search.clear();
                     self.refresh_format(Format::Latex, true, cx);
                     self.status = format!("项目中有 {} 份文稿", self.project.files.len());
                 }
@@ -737,6 +792,21 @@ impl Workspace {
                 self.settings.save()?;
             }
             ApplySettings => {
+                let interval = self
+                    .interval_input
+                    .read(cx)
+                    .value()
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|n| (1..=3600).contains(n));
+                if self.draft.autosave && interval.is_none() {
+                    self.category = preferences::Category::Editor;
+                    self.interval_input.read(cx).focus_handle(cx).focus(w);
+                    anyhow::bail!("请输入 1 到 3600 秒");
+                }
+                if let Some(n) = interval {
+                    self.draft.save_interval = n;
+                }
                 let Some(delay) = self
                     .delay_input
                     .read(cx)
@@ -860,6 +930,9 @@ impl Workspace {
                             .unwrap_or_default();
                         self.typst_path = detected;
                     }
+                    self.interval_input.update(cx, |e, cx| {
+                        e.set_value(self.settings.save_interval.to_string(), w, cx)
+                    });
                     self.delay_input.update(cx, |input, cx| {
                         input.set_value(self.settings.delay.to_string(), w, cx)
                     });
@@ -917,6 +990,12 @@ impl Workspace {
                 }
             }
         }
+        if matches!(
+            cmd,
+            Folder | Refresh | Master(_) | Save(_) | CommitName | Tab(sidebar::Tab::Library)
+        ) {
+            self.refresh_library(cx);
+        }
         Ok(())
     }
 }
@@ -928,6 +1007,8 @@ fn bind_workspace_keys(cx: &mut App) {
         "ctrl"
     };
     cx.bind_keys([
+        KeyBinding::new(&format!("{modifier}-shift-f"), ProjectFind, None),
+        KeyBinding::new(&format!("{modifier}-shift-j"), RevealPdf, None),
         KeyBinding::new("f8", FocusWriting, None),
         KeyBinding::new(&format!("{modifier}-l"), GoToLine, None),
         KeyBinding::new("ctrl-tab", NextDocument, None),
@@ -965,11 +1046,16 @@ fn main() {
             |w, cx| {
                 w.set_window_title("AuroraTex");
                 let view = cx.new(|cx| Workspace::new(w, cx));
+                view.update(cx, |app, cx| {
+                    if let Err(e) = app.start_recovery(w, cx) {
+                        app.status = format!("{} · {e}", app.tr("恢复草稿不可用"));
+                    }
+                });
                 let weak = view.downgrade();
                 w.on_window_should_close(cx, move |_, cx| {
                     weak.upgrade().is_none_or(|v| {
                         let app = v.read(cx);
-                        app.documents().all(|d| d.confirm(app, cx))
+                        app.confirm_exit(cx)
                     })
                 });
                 cx.new(|cx| Root::new(view, w, cx))

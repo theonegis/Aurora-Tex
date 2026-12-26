@@ -40,6 +40,8 @@ pub struct Settings {
     pub spaces: usize,
     pub latex_auto: bool,
     pub typst_cli: Option<PathBuf>,
+    pub autosave: bool,
+    pub save_interval: u16,
     pub delay: u16,
     pub ui: String,
     pub markdown: String,
@@ -63,6 +65,8 @@ impl Default for Settings {
             spaces: 2,
             latex_auto: false,
             typst_cli: None,
+            autosave: true,
+            save_interval: 30,
             delay: 30,
             ui: String::new(),
             markdown: String::new(),
@@ -93,6 +97,7 @@ impl Settings {
             s.theme = 4;
         }
         s.spaces = s.spaces.clamp(1, 8);
+        s.save_interval = s.save_interval.clamp(1, 3600);
         s.delay = s.delay.clamp(1, 3600);
         s.markdown_size = s.markdown_size.clamp(8, 40);
         s.ui_size = s.ui_size.clamp(12, 18);
@@ -163,6 +168,8 @@ fn preferences() {
         markdown_size: 17,
         latex_auto: true,
         delay: 48,
+        autosave: false,
+        save_interval: 15,
         ..Default::default()
     };
     assert_eq!(Settings::parse(&serde_json::to_vec(&s).unwrap()), s);
@@ -170,6 +177,13 @@ fn preferences() {
     assert!(!Settings::parse(br#"{"mica":false}"#).mica);
     assert_eq!(Settings::parse(b"{}").spaces, 2);
     assert_eq!(Settings::parse(b"{}").delay, 30);
+    assert!(Settings::parse(b"{}").autosave);
+    assert_eq!(Settings::parse(b"{}").save_interval, 30);
+    assert_eq!(Settings::parse(br#"{"save_interval":0}"#).save_interval, 1);
+    assert_eq!(
+        Settings::parse(br#"{"save_interval":9999}"#).save_interval,
+        3600
+    );
     assert_eq!(Settings::parse(br#"{"theme":999,"ui_size":2}"#).ui_size, 12);
 }
 

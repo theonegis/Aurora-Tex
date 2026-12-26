@@ -8,6 +8,7 @@ use std::{
 #[derive(Default)]
 pub struct Project {
     pub folder: Option<PathBuf>,
+    pub bibs: Vec<PathBuf>,
     pub files: Vec<PathBuf>,
     pub master: Option<PathBuf>,
 }
@@ -15,6 +16,7 @@ impl Project {
     pub fn scan(folder: PathBuf) -> Result<Self> {
         let folder = folder.canonicalize()?;
         let mut dirs = vec![folder.clone()];
+        let mut bibs = vec![];
         let mut files = vec![];
         while let Some(dir) = dirs.pop() {
             for entry in fs::read_dir(dir)? {
@@ -32,15 +34,23 @@ impl Project {
                     )
                 {
                     dirs.push(path);
+                } else if kind.is_file()
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+                {
+                    bibs.push(path);
                 } else if kind.is_file() && Format::detect(&path).is_some() {
                     files.push(path);
                 }
             }
         }
         files.sort();
+        bibs.sort();
         Ok(Self {
             folder: Some(folder),
             files,
+            bibs,
             master: None,
         })
     }

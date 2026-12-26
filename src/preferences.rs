@@ -585,6 +585,31 @@ impl Workspace {
             .gap_5()
             .flex_shrink_0()
             .child(self.section("编辑器字体", self.font_row(Family::Editor, cx)))
+            .child(
+                self.section(
+                    "保存与恢复",
+                    self.block()
+                        .child(
+                            self.field(
+                                "自动保存",
+                                "每 5 秒备份修改中的草稿，未命名文稿只保存草稿。",
+                            )
+                            .child(self.switch(
+                                "autosave",
+                                s.autosave,
+                                Command::Autosave,
+                                cx,
+                            )),
+                        )
+                        .when(s.autosave, |v| {
+                            v.child(self.divider()).child(
+                                self.field("保存间隔", "可设为 1–3600 秒。")
+                                    .child(div().w(px(82.)).child(Input::new(&self.interval_input)))
+                                    .child(self.tr("秒")),
+                            )
+                        }),
+                ),
+            )
             .child(self.section("编辑行为", controls))
     }
     fn path_field(&self, label: &'static str, path: &Path, cx: &Context<Self>) -> Div {
@@ -810,6 +835,29 @@ impl Workspace {
             .gap_5()
             .child(self.section("编译", build))
             .child(self.section("LaTeX 发行版", installs))
+            .child(
+                self.section(
+                    "参考文献",
+                    self.block()
+                        .p_4()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(self.muted_ink())
+                                .child(self.tr("根据编译生成的 .aux 或 .bcf 自动选择工具。")),
+                        )
+                        .children(
+                            [("BibTeX", "bibtex"), ("Biber", "biber")].map(|(name, exe)| {
+                                if let Some(path) = engine::find(exe) {
+                                    self.path_field(name, &path, cx)
+                                } else {
+                                    row().child(name).child(spacer()).child(self.tr("未检测到"))
+                                }
+                            }),
+                        ),
+                ),
+            )
     }
     pub fn settings_panel(&self, cx: &Context<Self>) -> impl IntoElement {
         let s = &self.draft;

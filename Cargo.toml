@@ -9,6 +9,9 @@ repository = "https://github.com/theonegis/AuroraTex"
 description = "Native GPUI writing workspace for LaTeX, Typst and Markdown"
 
 [dependencies]
+biblatex = "0.11"
+lsp-types = "0.97"
+regex = "1"
 anyhow = "1"
 dirs = "5"
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }

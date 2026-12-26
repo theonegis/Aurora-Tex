@@ -557,6 +557,13 @@ impl Render for Workspace {
                     .on_click(cx.listener(|app, _, w, cx| app.handle(Command::ResetZoom, w, cx))),
             )
             .child(tool("phosphor-regular/plus", "放大", Command::Zoom(10)))
+            .when(self.panels[1] && !small, |v| {
+                v.child(tool(
+                    "phosphor-regular/note-pencil",
+                    "定位光标所在的 PDF 位置",
+                    Command::Reveal,
+                ))
+            })
             .when(self.panels[1], |v| {
                 v.child(divider()).child(tool(
                     if s.linked_scroll {
@@ -590,6 +597,16 @@ impl Render for Workspace {
                 paper = paper.child(
                     div()
                         .flex_shrink_0()
+                        .id(("pdf-page", index))
+                        .relative()
+                        .on_click(cx.listener(move |app, e: &ClickEvent, w, cx| {
+                            if e.standard_click() && e.click_count() == 2 {
+                                if let Err(err) = app.jump_source(index, e.position(), w, cx) {
+                                    app.status = err.to_string();
+                                }
+                                cx.notify();
+                            }
+                        }))
                         .when(index == 0, |v| v.debug_selector(|| "page-box".into()))
                         .w(px(width))
                         .h(px(height))
@@ -600,6 +617,25 @@ impl Render for Workspace {
                                 .when(index == 0, |v| v.debug_selector(|| "page-image".into()))
                                 .w(px(width))
                                 .h(px(height)),
+                        )
+                        .when_some(
+                            self.linked
+                                .marker
+                                .as_ref()
+                                .filter(|a| a.page == index && self.preview.is_some()),
+                            |v, a| {
+                                v.child(
+                                    div()
+                                        .absolute()
+                                        .left(px((a.x * width - 3.).max(0.)))
+                                        .top(px((a.y * height - 11.).max(0.)))
+                                        .w(px(20.))
+                                        .h(px(15.))
+                                        .rounded_sm()
+                                        .bg(s.accent())
+                                        .opacity(0.36),
+                                )
+                            },
                         ),
                 );
             }
@@ -653,6 +689,12 @@ impl Render for Workspace {
                             s.handle(Command::Prompt(false), w, cx)
                         }),
                     )
+                    .on_action(
+                        cx.listener(|s, _: &RevealPdf, w, cx| s.handle(Command::Reveal, w, cx)),
+                    )
+                    .on_action(cx.listener(|s, _: &ProjectFind, w, cx| {
+                        s.handle(Command::Tab(Tab::Search), w, cx)
+                    }))
                     .on_action(cx.listener(|s, _: &NextDocument, w, cx| s.cycle(1, w, cx)))
                     .on_action(cx.listener(|s, _: &PreviousDocument, w, cx| s.cycle(-1, w, cx)))
                     .on_action(cx.listener(|s, _: &CloseDocument, w, cx| {
@@ -713,6 +755,9 @@ impl Render for Workspace {
                     .flex_shrink_0()
                     .child(self.build_indicator(cx))
                     .child(divider())
+                    .when(self.review && self.dirty(cx), |v| {
+                        v.child(div().text_color(rgb(0xcd8122)).child(self.tr("待手动保存")))
+                    })
                     .child(div().flex_1().truncate().child(self.status_text()))
                     .child(
                         div()

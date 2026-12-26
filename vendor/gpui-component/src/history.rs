@@ -114,6 +114,11 @@ where
         self.undos.push(item);
     }
 
+    /// Keep programmatic document-wide edits separate from adjacent typing.
+    pub(crate) fn break_group(&mut self) {
+        self.version += 1;
+    }
+
     /// Get the undo stack.
     pub fn undos(&self) -> &Vec<I> {
         &self.undos

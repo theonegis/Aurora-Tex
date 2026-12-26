@@ -18,7 +18,7 @@
 
 Markdown 和 Typst 可以离线使用，无需另装 Typst、Pandoc 或 TeX。当前 Markdown 预览显示图片的替代文字，HTML 按文本显示。Typst 项目以当前文稿目录为根目录，建议先保存再引用本地资源。
 
-LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开设置可以查看检测到的安装目录、程序路径与可用引擎。排版连续运行两遍，关闭 shell escape。已保存的文稿将临时文件放入文稿同级的 `build/auroratex-文件名.tex/`，工具栏的垃圾桶按钮只清理当前文稿的编译文件，保留其他内容。未保存的文稿使用系统临时目录。安装 Poppler 的 `pdftocairo` 或 `pdftoppm` 可在窗口内预览 LaTeX，缺少预览工具时仍可导出 PDF。请只编译可信来源的文稿。
+LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开设置可以查看检测到的安装目录、程序路径与可用引擎。普通文稿连续排版两遍，文献处理流程见下文。所有 LaTeX 编译均关闭 shell escape。已保存的文稿将临时文件放入文稿同级的 `build/auroratex-文件名.tex/`，工具栏的垃圾桶按钮只清理当前文稿的编译文件，保留其他内容。未保存的文稿使用系统临时目录。安装 Poppler 的 `pdftocairo` 或 `pdftoppm` 可在窗口内预览 LaTeX，缺少预览工具时仍可导出 PDF。请只编译可信来源的文稿。
 
 ## 模板与编译引擎
 
@@ -35,6 +35,31 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 - 点击底栏左侧的编译状态查看问题、行号和修复提示。点击可定位的问题跳转到对应文件。底栏还显示光标行列、字符数和编码。
 - 工具栏的公式按钮提供常用公式、希腊字母和符号。LaTeX 与 Typst 插入对应语法，Markdown 插入 Unicode 文本。点击查找按钮后展开替换，可单次替换或全部替换当前文稿。
 
+## 自动保存和恢复
+
+「设置 → 编辑器 → 保存与恢复」可开关自动保存，默认每 30 秒保存有修改的文件，间隔可设为 1–3600 秒。点击「应用」后生效。LaTeX 的自动编译延迟单独设置。
+
+每 5 秒检查所有标签，把有修改的草稿备份到本机应用数据目录下的 `AuroraTex/recovery/`。关闭自动保存后仍保留崩溃恢复。未命名文稿只备份草稿。输入法正在组字时跳过本次保存。外部修改、文件只读或保存失败时保留草稿并提示手动处理。
+
+异常退出后，再次启动会将备份作为「已恢复」标签打开。请检查后另存为。正常保存或明确放弃修改后会清除对应备份。
+
+## 项目搜索与替换
+
+在侧栏选择「搜索」或按 Ctrl+Shift+F（macOS 为 ⌘⇧F）。选择文件夹后搜索项目内的 Markdown、Typst 和 LaTeX 源文件。未选择文件夹时搜索已打开且有文件路径的标签。搜索区分大小写，按原文匹配，优先使用编辑器里的最新内容。按 Enter 搜索，点击结果跳到匹配处。
+
+「全部替换」会再次核对文件和编辑内容，如有变化请重新搜索。结果放入各文件的标签页，逐份确认后手动保存。可以在各标签中单独撤销这次替换。列表最多展示 300 条结果，替换范围包含全部匹配。
+
+## 智能补全与参考文献
+
+- 在 LaTeX 中输入 `\sec`、`\begin{ali`、`\ref{` 或 `\cite{`，用方向键选择，Enter 接受，Esc 关闭。补全会读取项目中的标签和文献键。Typst 支持 `#hea` 等函数和 `@` 引用。
+- 侧栏「文献」读取项目和当前文件同目录中的 `.bib`，也可用「导入 .bib」临时添加文献库。可按作者、题名和引用键搜索，点击插入引用。导入只建立索引，仍需在文稿中声明文献库。Typst 插入 `@key`，需要在文稿中添加 `#bibliography("refs.bib")`。Markdown 插入 `[@key]` 文本，内置预览保留原文。
+- LaTeX 在首次排版后根据 `.aux` 或 `.bcf` 自动运行系统 BibTeX 或 Biber，成功后再排版两遍。可在「设置 → LaTeX → 参考文献」查看两项工具的路径。使用相对路径时先保存主文稿。
+
+| 后端 | 文献库声明与文末输出 | 正文引用 |
+| --- | --- | --- |
+| BibTeX | 在文末写 `\bibliographystyle{plain}` 和 `\bibliography{refs}` | `\cite{key}` |
+| Biber | 在导言区写 `\usepackage[backend=biber]{biblatex}` 和 `\addbibresource{refs.bib}`，在文末写 `\printbibliography` | `\cite{key}` |
+
 ## 编辑与阅读
 
 - 三种格式都有浅色和深色语法着色。Markdown 区分标题、强调、链接和代码，Typst 按语法树着色，LaTeX 识别常用命令、数学符号和注释。着色仅用于编辑器。
@@ -42,7 +67,11 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 - 拖动编辑器与 PDF 之间的分隔条调整宽度，双击恢复等分。双向箭头可交换左右位置。按 F8 进入居中写作模式，再按一次恢复先前布局。
 - 点击 PDF 页码输入目标页，点击缩放百分比恢复 100%。预览栏的链条按钮可直接切换同步滚动。
 
-## 双向同步滚动
+## PDF 定位与同步滚动
+
+双击预览文字，编辑器会跳到最近的源码位置。反向定位可点击预览栏的纸笔图标或按 Ctrl+Shift+J（macOS 为 ⌘⇧J），PDF 会短暂标出光标对应的位置。手动定位与同步滚动开关相互独立。修改后请先更新预览。
+
+内置 Typst 可定位到字形对应的字符，Markdown 定位到原文行。LaTeX 使用 SyncTeX 提供的行列信息，缺少列信息时跳到行首。指定主文件后，可从 PDF 跳到子文件。系统 Typst 缺少源码位置数据，支持按比例同步滚动。
 
 「设置 → 编辑器 → 同步滚动」默认开启。两侧都有滚动空间时，滚动任一侧，另一侧会跟随，编辑光标和选区保持原位。定位以视口上方约三分之一处为基准，考虑软换行、页间距和缩放。
 
@@ -65,6 +94,8 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 | 打开 | Ctrl+O | ⌘O |
 | 保存 / 另存为 | Ctrl+S / Ctrl+Shift+S | ⌘S / ⌘⇧S |
 | 下一个 / 上一个标签 | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| 项目搜索 | Ctrl+Shift+F | ⌘⇧F |
+| 在 PDF 定位光标 | Ctrl+Shift+J | ⌘⇧J |
 | 转到行 | Ctrl+L | ⌘L |
 | 进入或退出专注写作 | F8 | F8 |
 | 关闭标签 | Ctrl+W | ⌘W |
@@ -81,7 +112,7 @@ cargo run --locked -- examples/paper.typ examples/note.md
 cargo test --locked
 ```
 
-安装 XeLaTeX、ctex、中文字体和 Poppler 后，可用 `cargo test --locked -- --include-ignored` 运行中文 PDF 文本提取和系统排版测试。
+安装 XeLaTeX、ctex、中文字体、Poppler、BibTeX、Biber、biblatex 和系统 Typst 后，可用 `cargo test --locked -- --include-ignored` 运行中文 PDF 文本提取和系统排版测试。
 
 输入法自动化测试覆盖 GPUI 组合文本接口，Linux 桌面实机兼容性仍需验证。
 

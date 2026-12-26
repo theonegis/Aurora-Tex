@@ -12,6 +12,8 @@ pub enum Tab {
     Outline,
     Files,
     Issues,
+    Library,
+    Search,
 }
 #[derive(Clone, Copy)]
 pub enum Panel {
@@ -183,6 +185,8 @@ impl Workspace {
         for (i, (kind, label, icon)) in [
             (Tab::Outline, "目录", "phosphor-regular/tree-structure"),
             (Tab::Files, "文件", "phosphor-regular/folder-open"),
+            (Tab::Search, "搜索", "phosphor-regular/magnifying-glass"),
+            (Tab::Library, "文献", "phosphor-regular/book-open"),
             (Tab::Issues, "问题", "phosphor-regular/warning-circle"),
         ]
         .into_iter()
@@ -195,7 +199,8 @@ impl Workspace {
                     .id(("tab", i))
                     .gap(px(4.))
                     .h(px(28.))
-                    .flex_1()
+                    .when(selected, |v| v.flex_1())
+                    .when(!selected, |v| v.w(px(31.)).flex_shrink_0())
                     .justify_center()
                     .rounded_md()
                     .text_size(px(12.))
@@ -204,7 +209,11 @@ impl Workspace {
                     .when(selected, |d| d.bg(tint).font_weight(FontWeight::SEMIBOLD))
                     .hover(move |d| d.bg(tint))
                     .child(glyph(icon, 16., ink))
-                    .child(self.tr(label))
+                    .when(selected, |v| v.child(self.tr(label)))
+                    .tooltip({
+                        let tip = self.tr(label);
+                        move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
+                    })
                     .when(kind == Tab::Issues && !self.issues.is_empty(), |v| {
                         v.child(div().size(px(6.)).rounded_full().bg(rgb(
                             if self.preview.is_some() {
@@ -239,6 +248,8 @@ impl Workspace {
             .border_color(self.line())
             .child(tabs);
         match self.tab {
+            Tab::Search => return pane.child(self.search_panel(cx)),
+            Tab::Library => return pane.child(self.library_panel(cx)),
             Tab::Outline => {
                 if self.headings.is_empty() {
                     list = list.child(empty(

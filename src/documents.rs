@@ -15,10 +15,13 @@ pub struct Document {
     pub format: Format,
     pub latex_engine: Option<&'static str>,
     pub path: Option<PathBuf>,
+    pub recovered: Option<String>,
+    pub review: bool,
+    pub snapshot_revision: Option<u64>,
     pub saved: String,
     pub revision: u64,
     pub busy: bool,
-    pub preview: Option<Output>,
+    pub preview: Option<Arc<Output>>,
     pub page: usize,
     pub images: Vec<(Arc<Image>, f32)>,
     pub linked: scroll::Linked,
@@ -48,6 +51,9 @@ impl Document {
             format,
             latex_engine: None,
             path,
+            recovered: None,
+            review: false,
+            snapshot_revision: Some(0),
             saved,
             revision: 0,
             busy: false,
@@ -63,6 +69,9 @@ impl Document {
         }
     }
     pub fn name(&self, app: &Workspace) -> String {
+        if let Some(name) = &self.recovered {
+            return format!("{} · {name}", app.tr("已恢复"));
+        }
         self.path
             .as_deref()
             .and_then(Path::file_name)
@@ -84,7 +93,7 @@ impl Document {
         self.preview = None;
     }
     pub fn dirty(&self, cx: &App) -> bool {
-        self.editor.read(cx).value().as_str() != self.saved
+        self.recovered.is_some() || self.editor.read(cx).value().as_str() != self.saved
     }
     pub fn confirm(&self, app: &Workspace, cx: &App) -> bool {
         !self.dirty(cx)
@@ -150,6 +159,7 @@ impl Workspace {
         }
     }
     pub fn focus_document(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_library(cx);
         self.rename = None;
         if !self.panels[1] && !self.panels[2] {
             self.panels[1] = true;
@@ -180,6 +190,9 @@ impl Workspace {
     pub fn close_doc(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
         if !self.documents().any(|d| d.id == id && d.confirm(self, cx)) {
             return;
+        }
+        if let Some(store) = &self.recovery {
+            store.forget(id);
         }
         if id == self.id {
             if let Some(i) = self
