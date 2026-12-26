@@ -22,6 +22,13 @@ impl Workspace {
             "标题栏和工具栏随强调色轻柔着色。" => {
                 "Tint the title bar and toolbar with the accent color."
             }
+            "切换为手动编译" => "Switch to manual builds",
+            "切换为自动编译" => "Switch to automatic builds",
+            "编译引擎" => "LaTeX engine",
+            "自动识别" => "Detect",
+            "仅用于当前标签。自动识别优先读取主文件的引擎指令。" => {
+                "This tab only. Detect follows the main file’s engine directive first."
+            }
             "排版引擎" => "Typesetting engine",
             "放大" => "Zoom in",
             "文档格式" => "Document formats",

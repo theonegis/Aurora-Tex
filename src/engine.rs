@@ -48,13 +48,14 @@ pub struct Output {
 
 #[cfg(test)]
 fn build(format: Format, source: String, path: Option<PathBuf>) -> Result<Output> {
-    compile(format, source, path, ("", 11))
+    compile(format, source, path, ("", 11), None)
 }
 pub fn compile(
     format: Format,
     source: String,
     path: Option<PathBuf>,
     markdown: (&str, u8),
+    preferred: Option<&str>,
 ) -> Result<Output> {
     let temp = tempfile::tempdir()?;
     let root = path
@@ -73,6 +74,7 @@ pub fn compile(
             work.as_deref().unwrap_or(temp.path()),
             path.as_deref(),
             None,
+            preferred,
         );
     }
     let mut offsets = vec![];
@@ -193,21 +195,22 @@ pub fn distributions() -> Vec<(PathBuf, PathBuf, Vec<&'static str>)> {
     }
     found
 }
-fn select<'a>(source: &str, available: &[&'a str]) -> Result<&'a str> {
-    for line in source.lines().take(15) {
-        if let Some((key, val)) = line.split_once('=') {
-            if key
-                .split_whitespace()
+fn select<'a>(source: &str, available: &[&'a str], preferred: Option<&str>) -> Result<&'a str> {
+    let requested = preferred.or_else(|| {
+        source.lines().take(15).find_map(|line| {
+            let (key, val) = line.split_once('=')?;
+            key.split_whitespace()
                 .collect::<String>()
                 .eq_ignore_ascii_case("%!texprogram")
-            {
-                return available
-                    .iter()
-                    .copied()
-                    .find(|s| s.eq_ignore_ascii_case(val.trim()))
-                    .with_context(|| format!("找不到指定引擎 {}", val.trim()));
-            }
-        }
+                .then_some(val.trim())
+        })
+    });
+    if let Some(name) = requested {
+        return available
+            .iter()
+            .copied()
+            .find(|s| s.eq_ignore_ascii_case(name))
+            .with_context(|| format!("找不到指定引擎 {name}"));
     }
     available
         .first()
@@ -216,7 +219,11 @@ fn select<'a>(source: &str, available: &[&'a str]) -> Result<&'a str> {
 }
 // TeX searches the overlay first and falls back to the real project for siblings.
 // Editing a chapter never writes its buffer to the original file.
-pub fn project(main: &Path, buffers: &[(PathBuf, String)]) -> Result<Output> {
+pub fn project(
+    main: &Path,
+    buffers: &[(PathBuf, String)],
+    preferred: Option<&str>,
+) -> Result<Output> {
     let root = main.parent().context("主文件路径无效")?;
     let source = match buffers.iter().find(|(p, _)| p == main) {
         Some((_, text)) => text.clone(),
@@ -242,7 +249,14 @@ pub fn project(main: &Path, buffers: &[(PathBuf, String)]) -> Result<Output> {
         fs::create_dir_all(copy.parent().unwrap())?;
         fs::write(&copy, text)?;
     }
-    latex(&source, root, &work, Some(main), Some(overlay.path()))
+    latex(
+        &source,
+        root,
+        &work,
+        Some(main),
+        Some(overlay.path()),
+        preferred,
+    )
 }
 fn latex(
     source: &str,
@@ -250,8 +264,9 @@ fn latex(
     tmp: &Path,
     main: Option<&Path>,
     overlay: Option<&Path>,
+    preferred: Option<&str>,
 ) -> Result<Output> {
-    let engine = select(source, &installed())?;
+    let engine = select(source, &installed(), preferred)?;
     let input = tmp.join("aurora.tex");
     fs::write(&input, source)?;
     let mut warnings = vec![];
@@ -381,11 +396,45 @@ mod tests {
         assert_eq!(Format::detect(Path::new("论文.typ")), Some(Format::Typst));
         assert_eq!(Format::detect(Path::new("论文.tex")), Some(Format::Latex));
         assert_eq!(
-            select("% !TeX program = lualatex", &["xelatex", "lualatex"]).unwrap(),
+            select("% !TeX program = lualatex", &["xelatex", "lualatex"], None).unwrap(),
             "lualatex"
         );
-        assert!(select("% !TeX program = sh", &["xelatex"]).is_err());
+        assert!(select("% !TeX program = sh", &["xelatex"], None).is_err());
+        assert!(select("", &["xelatex"], Some("sh")).is_err());
+        assert_eq!(
+            select(
+                "% !TeX program = xelatex",
+                &["xelatex", "lualatex"],
+                Some("lualatex")
+            )
+            .unwrap(),
+            "lualatex"
+        );
     }
+    #[test]
+    #[ignore = "requires TeX engines and Poppler"]
+    fn toolbar_engine_override() {
+        let engines = installed();
+        assert!(!engines.is_empty());
+        let temp = tempfile::tempdir().unwrap();
+        let main = temp.path().join("main.tex");
+        let source = r"% !TeX program = xelatex
+\documentclass{article}
+\begin{document}
+Engine selection
+\end{document}";
+        fs::write(&main, source).unwrap();
+        for name in engines {
+            let single = compile(Format::Latex, source.into(), None, ("", 11), Some(name)).unwrap();
+            assert_eq!(single.engine, name);
+            assert_eq!(single.pages.len(), 1);
+            let multi = project(&main, &[(main.clone(), source.into())], Some(name)).unwrap();
+            assert_eq!(multi.engine, name);
+            assert_eq!(multi.pages.len(), 1);
+            assert_eq!(fs::read_to_string(&main).unwrap(), source);
+        }
+    }
+
     fn check(f: Format, s: &str) {
         let out = build(f, s.into(), None).unwrap();
         assert!(out.pdf.starts_with(b"%PDF"));
@@ -394,10 +443,16 @@ mod tests {
     #[test]
     fn markdown_typography() {
         let render = |font: &str, size| {
-            compile(Format::Markdown, "AuroraTex".into(), None, (font, size))
-                .unwrap()
-                .pages
-                .remove(0)
+            compile(
+                Format::Markdown,
+                "AuroraTex".into(),
+                None,
+                (font, size),
+                None,
+            )
+            .unwrap()
+            .pages
+            .remove(0)
         };
         let original = render("Libertinus Serif", 11);
         assert!(
@@ -413,6 +468,7 @@ mod tests {
             "# 标题".into(),
             None,
             ("Libertinus Serif", 16),
+            None,
         )
         .unwrap();
         assert!((aspect(&md.pages[0]) - 297. / 210.).abs() < 0.003);
@@ -504,7 +560,7 @@ mod projects {
         .unwrap();
         fs::write(&sub, "original").unwrap();
         let chapter =
-            |main: &Path, sub: &Path, text: &str| project(main, &[(sub.into(), text.into())]);
+            |main: &Path, sub: &Path, text: &str| project(main, &[(sub.into(), text.into())], None);
         let error = chapter(&main, &sub, "line one\n\\badcommand")
             .err()
             .expect("must compile unsaved edits");

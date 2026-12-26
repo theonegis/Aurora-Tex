@@ -10,6 +10,15 @@ macro_rules! icons {
     }
 }
 icons!(
+    "phosphor-regular/book-open",
+    "phosphor-regular/graduation-cap",
+    "phosphor-regular/presentation-chart",
+    "phosphor-regular/identification-card",
+    "phosphor-regular/article",
+    "phosphor-regular/flask",
+    "phosphor-regular/file",
+    "phosphor-regular/translate",
+    "phosphor-regular/lightbulb",
     "phosphor-regular/arrows-left-right",
     "phosphor-regular/file-text",
     "phosphor-regular/x",

@@ -21,6 +21,7 @@ static TEX_WORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 mod scroll;
 mod settings;
 mod syntax;
+mod templates;
 mod typeset;
 mod view;
 mod workbench;
@@ -74,6 +75,10 @@ enum Family {
 #[derive(Clone, Copy)]
 enum Command {
     New(Format),
+    Templates(Format),
+    FromTemplate(Format, usize),
+    Engines(Pixels),
+    SetEngine(Option<&'static str>),
     History(bool),
     FocusMode,
     SwapPanes,
@@ -405,6 +410,7 @@ impl Workspace {
                 }
             }
         }
+        let preferred = self.latex_engine;
         let main = target.clone();
         let cli = self.settings.typst_cli.clone();
         let font = self.settings.markdown.clone();
@@ -416,9 +422,9 @@ impl Workspace {
             let _guard = (format == Format::Latex)
                 .then(|| TEX_WORK.lock().unwrap_or_else(|e| e.into_inner()));
             if let Some(main) = main.filter(|_| !buffers.is_empty()) {
-                engine::project(&main, &buffers)
+                engine::project(&main, &buffers, preferred)
             } else {
-                engine::compile(format, source, path, (&font, size))
+                engine::compile(format, source, path, (&font, size), preferred)
             }
         });
         let id = self.id;
@@ -493,6 +499,7 @@ impl Workspace {
                 | Command::SubmitJump
                 | Command::Open
                 | Command::New(_)
+                | Command::FromTemplate(..)
         )
         .then(|| self.location(cx));
         let was_open = self.preferences;
@@ -510,10 +517,20 @@ impl Workspace {
     }
     fn run(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
         use Command::*;
-        if self.popup_open() && !matches!(cmd, NewMenu | New(_) | Math | Insert(_) | SubmitJump) {
+        if self.popup_open()
+            && !matches!(
+                cmd,
+                NewMenu | Templates(_) | New(_) | Math | Insert(_) | SubmitJump
+            )
+        {
             self.dismiss(w, cx);
         }
-        self.new_menu = matches!(cmd, NewMenu) && !self.new_menu;
+        self.new_menu = matches!(cmd, Templates(_)) || matches!(cmd, NewMenu) && !self.new_menu;
+        self.nav.templates = if let Templates(format) = cmd {
+            Some(format)
+        } else {
+            None
+        };
         match cmd {
             History(forward) => self.navigate(forward, w, cx),
             FocusMode => self.toggle_focus(w, cx),
@@ -751,7 +768,24 @@ impl Workspace {
                     .map_err(|_| anyhow::anyhow!("请等待排版结束"))?;
                 self.status = latex_build::clean(path)?.into();
             }
-            NewMenu => self.preferences = false,
+            NewMenu | Templates(_) => self.preferences = false,
+            FromTemplate(format, index) => {
+                let text = templates::source(format, index, &self.fonts);
+                self.load(None, format, text, w, cx);
+            }
+            Engines(x) => self.nav.engines = Some((x, engine::installed())),
+            SetEngine(name) => {
+                if self.format == Format::Latex && self.latex_engine != name {
+                    self.latex_engine = name;
+                    self.invalidate();
+                    self.images.clear();
+                    if self.settings.latex_auto {
+                        self.build(cx);
+                    } else {
+                        self.schedule(cx);
+                    }
+                }
+            }
             New(f) => {
                 self.load(None, f, f.info().2.into(), w, cx);
             }

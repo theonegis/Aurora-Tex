@@ -14,6 +14,8 @@ pub struct Location {
 pub struct Navigation {
     past: Vec<Location>,
     future: Vec<Location>,
+    pub templates: Option<Format>,
+    pub engines: Option<(Pixels, Vec<&'static str>)>,
     pub prompt: Option<(bool, Entity<InputState>, Subscription)>,
     pub reversed: bool,
     pub restore: Option<[bool; 3]>,
@@ -145,11 +147,13 @@ impl Workspace {
     pub fn dismiss(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.nav.prompt = None;
         self.new_menu = false;
+        self.nav.templates = None;
+        self.nav.engines = None;
         self.math_open = false;
         self.focus_work_area(w, cx);
     }
     pub fn popup_open(&self) -> bool {
-        self.new_menu || self.math_open || self.nav.prompt.is_some()
+        self.new_menu || self.math_open || self.nav.prompt.is_some() || self.nav.engines.is_some()
     }
     pub fn overlay(&self, chrome: header::Chrome, w: &Window, cx: &Context<Self>) -> Div {
         let menu = column()
@@ -186,37 +190,13 @@ impl Workspace {
                         .child(div().flex_1().min_w_0().child(Input::new(field)))
                         .child(self.button("go", "跳转", Command::SubmitJump, true, cx)),
                 )
+        } else if let Some((x, installed)) = &self.nav.engines {
+            let left = (*x - px(110.)).clamp(px(8.), w.viewport_size().width - px(228.));
+            self.engine_menu(menu.left(left).w(px(220.)), installed, cx)
         } else if self.math_open {
             menu.left(px(115.)).w(px(694.)).child(self.math_panel(cx))
         } else {
-            let mut list = menu.left(px(10.)).w(px(222.)).p_1().gap_1();
-            for f in [Format::Markdown, Format::Typst, Format::Latex] {
-                let tint = self.tint();
-                list = list.child(
-                    row()
-                        .id(f.info().1)
-                        .debug_selector(move || format!("new-{}", f.info().1).into())
-                        .rounded_md()
-                        .px_3()
-                        .h(px(36.))
-                        .gap_3()
-                        .cursor_pointer()
-                        .hover(move |v| v.bg(tint))
-                        .child(f.badge())
-                        .child(f.info().0)
-                        .child(spacer())
-                        .child(
-                            div()
-                                .text_color(self.muted_ink())
-                                .text_xs()
-                                .child(format!(".{}", f.info().1)),
-                        )
-                        .on_click(
-                            cx.listener(move |app, _, w, cx| app.handle(Command::New(f), w, cx)),
-                        ),
-                );
-            }
-            list
+            self.new_document_menu(menu, cx)
         };
         div()
             .absolute()
@@ -408,5 +388,96 @@ mod tests {
         cx.update(|_, cx| assert_eq!(view.read(cx).panels, [false, true, false]));
         cx.simulate_keystrokes("f8");
         cx.update(|_, cx| assert_eq!(view.read(cx).panels, [true, false, true]));
+    }
+}
+
+fn engine_title(engine: &str) -> &str {
+    match engine {
+        "xelatex" => "XeLaTeX",
+        "lualatex" => "LuaLaTeX",
+        "pdflatex" => "pdfLaTeX",
+        other => other,
+    }
+}
+impl Workspace {
+    pub fn engine_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        let tint = self.tint();
+        let tip = self.tr("编译引擎");
+        row()
+            .id("engine-choice")
+            .debug_selector(|| "engine-choice".into())
+            .h(px(30.))
+            .w(px(96.))
+            .gap_1()
+            .px_2()
+            .justify_between()
+            .flex_shrink_0()
+            .rounded_md()
+            .bg(self.well())
+            .text_size(px(13.))
+            .cursor_pointer()
+            .hover(move |v| v.bg(tint))
+            .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+            .child(
+                self.latex_engine
+                    .map(engine_title)
+                    .unwrap_or(self.tr("自动识别")),
+            )
+            .child(header::glyph(
+                "phosphor-regular/caret-down",
+                13.,
+                self.icon_ink(),
+            ))
+            .on_click(cx.listener(|app, e: &ClickEvent, w, cx| {
+                app.handle(Command::Engines(e.position().x), w, cx)
+            }))
+    }
+    pub fn engine_menu(&self, menu: Div, installed: &[&'static str], cx: &Context<Self>) -> Div {
+        let tint = self.tint();
+        let mut menu = menu.p_2().gap_1().text_size(px(13.)).child(
+            div()
+                .px_2()
+                .text_xs()
+                .text_color(self.muted_ink())
+                .child(self.tr("编译引擎")),
+        );
+        for engine in std::iter::once(None).chain(installed.iter().copied().map(Some)) {
+            let id = engine.unwrap_or("detect");
+            menu = menu.child(
+                row()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .h(px(32.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .px_2()
+                    .when(engine == self.latex_engine, |v| v.bg(tint))
+                    .hover(move |v| v.bg(tint))
+                    .child(engine.map(engine_title).unwrap_or(self.tr("自动识别")))
+                    .child(spacer())
+                    .when(engine == self.latex_engine, |v| {
+                        v.child(header::glyph(
+                            "phosphor-regular/check",
+                            15.,
+                            self.settings.header_accent(),
+                        ))
+                    })
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.handle(Command::SetEngine(engine), w, cx)
+                    })),
+            );
+        }
+        menu.child(
+            div()
+                .px_2()
+                .py_1()
+                .text_xs()
+                .text_color(self.muted_ink())
+                .child(self.tr(if installed.is_empty() {
+                    "请安装 TeX Live、MacTeX 或 MiKTeX"
+                } else {
+                    "仅用于当前标签。自动识别优先读取主文件的引擎指令。"
+                })),
+        )
     }
 }

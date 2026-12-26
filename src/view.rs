@@ -315,15 +315,17 @@ impl Render for Workspace {
                                 "下一个编辑位置",
                                 Command::History(true),
                             ))
-                            .child(tool(
-                                "phosphor-regular/hash",
-                                if mac {
-                                    "转到行  ⌘L"
-                                } else {
-                                    "转到行  Ctrl+L"
-                                },
-                                Command::Prompt(false),
-                            )),
+                            .when(!(compact && self.format == Format::Latex), |v| {
+                                v.child(tool(
+                                    "phosphor-regular/hash",
+                                    if mac {
+                                        "转到行  ⌘L"
+                                    } else {
+                                        "转到行  Ctrl+L"
+                                    },
+                                    Command::Prompt(false),
+                                ))
+                            }),
                     )
                     .child(self.header_space(chrome, cx))
                     .child(
@@ -373,6 +375,28 @@ impl Render for Workspace {
                     ))
                     .child(divider())
                     .when(self.format == Format::Latex, |b| {
+                        let b = b.child(self.engine_button(cx));
+                        if compact {
+                            let hint = self.tr(if s.latex_auto {
+                                "切换为手动编译"
+                            } else {
+                                "切换为自动编译"
+                            });
+                            return b.child(
+                                button(
+                                    "toggle-mode",
+                                    if s.latex_auto { "自动" } else { "手动" },
+                                    Command::Mode(!s.latex_auto),
+                                    false,
+                                )
+                                .text_size(px(12.))
+                                .bg(self.well())
+                                .h(px(30.))
+                                .tooltip(move |w, cx| {
+                                    gpui_component::tooltip::Tooltip::new(hint).build(w, cx)
+                                }),
+                            );
+                        }
                         b.child(self.segments(
                             "compile-mode",
                             [

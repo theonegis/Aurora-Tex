@@ -1,0 +1,44 @@
+% !TeX program = xelatex
+% 通用写作框架，请根据学校格式要求调整封面和页边距。
+\documentclass[UTF8,a4paper,zihao=-4,oneside,openany]{ctexbook}
+\usepackage[left=30mm,right=25mm,top=25mm,bottom=25mm]{geometry}
+\begin{document}
+\frontmatter
+\begin{titlepage}
+  \centering
+  {\Large 学校名称\par}
+  \vspace{2cm}
+  {\Huge\bfseries 学位论文\par}
+  \vspace{1.5cm}
+  {\LARGE 论文题目\par}
+  \vfill
+  \begin{tabular}{rl}
+    研究生：& 姓名\\
+    专业：& 专业名称\\
+    指导教师：& 导师姓名
+  \end{tabular}
+  \par\bigskip\today
+\end{titlepage}
+\chapter{摘要}
+介绍研究目的、方法、主要成果及创新之处。
+
+\noindent\textbf{关键词：} 关键词一；关键词二；关键词三
+\chapter{Abstract}
+Summarize the research question, methods, findings and contribution.
+
+\noindent\textbf{Keywords:} keyword one, keyword two
+\tableofcontents
+\mainmatter
+\chapter{绪论}
+\section{研究背景与意义}
+介绍研究背景，梳理相关工作，提出研究问题。
+\section{研究内容}
+概述研究思路与论文章节安排。
+\chapter{研究方法与结果}
+描述数据、方法与实验结果。
+\chapter{结论与展望}
+总结研究发现，讨论不足与后续工作。
+\backmatter
+\chapter{致谢}
+感谢对研究提供支持的个人与机构。
+\end{document}
