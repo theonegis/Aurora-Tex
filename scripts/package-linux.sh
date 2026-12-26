@@ -51,24 +51,32 @@ install -m644 assets/phosphor-regular/LICENSE "$licenses/Phosphor-LICENSE"
 install -m644 assets/simple/LICENSE "$licenses/Simple-Icons-LICENSE"
 if [[ $family == deb ]]; then
     arch=$(dpkg --print-architecture)
-    mkdir -p "$work/debian" "$root/DEBIAN"
+    # Ubuntu's desktop installer requires Installed-Size. Count the payload
+    # before creating DEBIAN, rounding each file up to KiB as dpkg does.
+    installed_size=$(find "$root" -printf '%y %s\n' |
+        awk '{ total += ($1 == "d" ? 1 : int(($2 + 1023) / 1024)) } END { print total }')
+    # dpkg-deb requires a traversable control directory even under umask 077.
+    install -d -m755 "$work/debian" "$root/DEBIAN"
     printf 'Source: aurora-tex\n\nPackage: aurora-tex\nArchitecture: any\n' > "$work/debian/control"
     deps=$(cd "$work" && dpkg-shlibdeps -O -e"$root/usr/bin/aurora-tex" | sed -n 's/^shlibs:Depends=//p')
     [[ -n $deps ]] || { echo 'Missing runtime dependencies' >&2; exit 1; }
+    # GPUI loads Vulkan and Wayland at runtime. fc-match supplies the editor font.
     cat > "$root/DEBIAN/control" <<CONTROL
 Package: aurora-tex
 Version: $version
 Architecture: $arch
+Installed-Size: $installed_size
 Section: editors
 Priority: optional
 Maintainer: Zhenyu Tan <614106917@qq.com>
-Depends: $deps, libvulkan1, xdg-desktop-portal
-Recommends: fonts-noto-cjk, poppler-utils
+Depends: $deps, libvulkan1, libwayland-client0, xdg-desktop-portal
+Recommends: fontconfig, fonts-noto-cjk, poppler-utils
 Description: Native editor for Markdown, Typst and LaTeX
 CONTROL
     out="aurora-tex_${version}_${arch}.deb"
     dpkg-deb --root-owner-group --build "$root" "$work/$out"
-    dpkg-deb --info "$work/$out" >/dev/null
+    [[ $(dpkg-deb --field "$work/$out" Installed-Size) =~ ^[1-9][0-9]*$ ]] ||
+        { echo 'Invalid Installed-Size' >&2; exit 1; }
     mv -f "$work/$out" dist/
 else
     mkdir -p "$work"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
