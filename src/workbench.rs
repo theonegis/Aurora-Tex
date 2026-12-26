@@ -13,8 +13,9 @@ pub fn content_width(w: &Window) -> f32 {
     f32::from(w.viewport_size().width - insets.left - insets.right).max(0.)
 }
 
-pub const STRIP: f32 = 40.;
-const DIVIDER: f32 = 6.;
+pub const STRIP: f32 = 46.;
+pub const RADIUS: f32 = 14.;
+const GUTTER: f32 = 10.;
 #[derive(Clone, Copy, PartialEq)]
 pub struct Location {
     document: usize,
@@ -220,8 +221,11 @@ impl Workspace {
                 };
                 let left = (f32::from(x - content_left(w)) - width + 16.)
                     .clamp(8., (content_width(w) - width - 8.).max(8.));
-                menu.left(px(left))
-                    .top(px(chrome.title_height(w) + header::HEIGHT + STRIP + 2.))
+                menu.left(px(left)).top(px(chrome.title_height(w)
+                    + header::HEIGHT
+                    + STRIP
+                    + self.inset()
+                    + 2.))
             } else {
                 menu.left(px(10.))
             };
@@ -246,6 +250,40 @@ impl Workspace {
             )
             .child(content)
     }
+    // Single-pane writing keeps the full viewport. Split panes use the same
+    // gutter for the outer margin, sidebar gap and draggable divider.
+    pub fn inset(&self) -> f32 {
+        if self.panels[0] || (self.panels[1] && self.panels[2]) {
+            GUTTER
+        } else {
+            0.
+        }
+    }
+    fn sidebar_space(&self) -> f32 {
+        if self.panels[0] {
+            sidebar::WIDTH + GUTTER
+        } else {
+            0.
+        }
+    }
+    pub fn pane(&self, pane: Div) -> Div {
+        pane.when(self.inset() > 0., |v| {
+            v.rounded(px(RADIUS)).shadow(vec![
+                gpui_component::box_shadow(0., 0., 0., 1., self.line().into()),
+                gpui_component::box_shadow(
+                    0.,
+                    2.,
+                    5.,
+                    0.,
+                    Rgba {
+                        a: 0.08,
+                        ..self.icon_ink()
+                    }
+                    .into(),
+                ),
+            ])
+        })
+    }
     pub fn source_width(&self, w: &Window) -> f32 {
         let available = self.available_width(w);
         if !self.panels[1] {
@@ -254,16 +292,16 @@ impl Workspace {
         if !self.panels[2] {
             return available;
         }
-        let space = available - DIVIDER;
+        let space = available - GUTTER;
         (space * self.nav.ratio.unwrap_or(0.5))
             .clamp(285., (space - 320.).max(285.))
             .round()
     }
     fn available_width(&self, w: &Window) -> f32 {
-        content_width(w) - if self.panels[0] { sidebar::WIDTH } else { 0. }
+        content_width(w) - 2. * self.inset() - self.sidebar_space()
     }
     pub fn preview_width(&self, w: &Window) -> f32 {
-        self.available_width(w) - self.source_width(w) - if self.panels[1] { DIVIDER } else { 0. }
+        self.available_width(w) - self.source_width(w) - if self.panels[1] { GUTTER } else { 0. }
     }
     pub fn move_divider(&mut self, e: &MouseMoveEvent, w: &Window, cx: &mut Context<Self>) {
         if !self.nav.resizing {
@@ -274,9 +312,9 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let space = self.available_width(w) - DIVIDER;
-        let left = if self.panels[0] { sidebar::WIDTH } else { 0. };
-        let ratio = (f32::from(e.position.x - content_left(w)) - left - DIVIDER / 2.) / space;
+        let space = self.available_width(w) - GUTTER;
+        let left = self.inset() + self.sidebar_space();
+        let ratio = (f32::from(e.position.x - content_left(w)) - left - GUTTER / 2.) / space;
         self.nav.ratio = Some(if self.nav.reversed { 1. - ratio } else { ratio });
         cx.notify();
     }
@@ -287,11 +325,11 @@ impl Workspace {
             .id("pane-grip")
             .debug_selector(|| "divider".into())
             .flex_shrink_0()
-            .w(px(DIVIDER))
+            .w(px(GUTTER))
             .h_full()
             .justify_center()
             .cursor(CursorStyle::ResizeLeftRight)
-            .bg(self.well())
+            .rounded_full()
             .hover(move |v| v.bg(Rgba { a: 0.32, ..accent }))
             .when(self.nav.resizing, |v| v.bg(accent))
             .child(
@@ -319,7 +357,12 @@ impl Workspace {
             .flex()
             .flex_1()
             .min_h_0()
-            .when(self.panels[0], |v| v.child(self.sidebar(cx)));
+            .p(px(self.inset()))
+            .when(self.panels[0], |v| {
+                v.child(self.pane(self.sidebar(cx)).mr(px(GUTTER)))
+            });
+        let source = self.pane(source);
+        let preview = self.pane(preview);
         let content = match (self.panels[1], self.panels[2]) {
             (true, true) if self.nav.reversed => content
                 .child(preview)
@@ -360,7 +403,15 @@ mod tests {
             let other = cx.debug_bounds(name).unwrap();
             assert_eq!((strip.top(), strip.bottom()), (other.top(), other.bottom()));
         }
-        let grip = cx.debug_bounds("divider").unwrap().center();
+        let pane = cx.debug_bounds("source-pane").unwrap();
+        let divider = cx.debug_bounds("divider").unwrap();
+        assert_eq!(pane.right(), divider.left());
+        assert_eq!(
+            divider.right(),
+            cx.debug_bounds("paper-scroll").unwrap().left()
+        );
+        assert_eq!(pane.left(), px(crate::sidebar::WIDTH + 2. * super::GUTTER));
+        let grip = divider.center();
         let dest = point(grip.x - px(45.), grip.y);
         cx.simulate_mouse_down(grip, MouseButton::Left, Default::default());
         cx.simulate_mouse_move(dest, MouseButton::Left, Default::default());

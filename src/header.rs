@@ -2,7 +2,7 @@ use crate::{settings::Settings, Workspace};
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{tooltip::Tooltip, InteractiveElementExt};
 
-pub const HEIGHT: f32 = 42.;
+pub const HEIGHT: f32 = 52.;
 const MAC_TITLE: f32 = 32.;
 
 impl Settings {
@@ -171,73 +171,104 @@ impl Workspace {
                 )
             })
     }
+    // Adapted from AuroraPDF::render_window_controls.
+    // Required Notice: Copyright (c) 2026 Zhenyu Tan. AuroraPDF was originally
+    // created by Zhenyu Tan (https://theonegis.github.io).
     pub fn window_buttons(&self, chrome: Chrome, window: &Window, cx: &Context<Self>) -> Div {
         use WindowControlArea::*;
-        let windows = chrome == Chrome::Windows;
-        let maximized = window.is_maximized();
+        let windows_style = chrome == Chrome::Windows;
         let supported = window.window_controls();
+        let p = self.style_settings();
         let ink = self.icon_ink();
-        let accent = self.style_settings().accent();
-        let middle = if maximized {
-            ("icons/window-restore.svg", "还原")
+        let btn_w = if windows_style { px(46.0) } else { px(28.0) };
+        let btn_h = if windows_style { px(HEIGHT) } else { px(28.0) };
+        let radius = if windows_style { px(0.0) } else { px(999.0) };
+        let icon_size = if windows_style { px(12.0) } else { px(14.0) };
+        let gap = if windows_style { px(0.0) } else { px(6.0) };
+
+        let idle_bg = if windows_style {
+            transparent_black().into()
         } else {
-            ("icons/window-maximize.svg", "最大化")
-        };
-        let mut controls = div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(if windows { 0. } else { 6. }));
-        for (area, path, label) in [
-            (Min, "icons/window-minimize.svg", "最小化"),
-            (Max, middle.0, middle.1),
-            (Close, "icons/window-close.svg", "关闭"),
-        ] {
-            if !windows
-                && ((area == Min && !supported.minimize) || (area == Max && !supported.maximize))
-            {
-                continue;
+            Rgba {
+                a: if p.dark() { 0.16 } else { 0.14 },
+                ..p.accent()
             }
-            let label = self.tr(label);
-            let hover = if area == Close {
+        };
+        let hover_bg = Rgba {
+            a: if windows_style { 0.08 } else { 0.14 },
+            ..ink
+        };
+        let (maximize_icon, maximize_label) = if window.is_maximized() {
+            ("restore", "还原")
+        } else {
+            ("maximize", "最大化")
+        };
+        let btn = |name: &'static str, tooltip: &'static str, area: WindowControlArea| {
+            let icon_path = match (windows_style, name) {
+                (true, "minimize") => "icons/window-minimize.svg",
+                (true, "maximize") => "icons/window-maximize.svg",
+                (true, "restore") => "icons/window-restore.svg",
+                (true, _) => "icons/window-close.svg",
+                (false, "minimize") => "window-controls/window-minimize",
+                (false, "maximize") => "window-controls/window-maximize",
+                (false, "restore") => "window-controls/window-restore",
+                (false, _) => "window-controls/window-close",
+            };
+            let tip = self.tr(tooltip);
+            let hover_color = if area == Close {
                 rgb(0xe81123)
             } else {
-                Rgba { a: 0.13, ..ink }
+                hover_bg
             };
-            let button = div()
-                .id(path)
-                .debug_selector(move || path.into())
-                .group("caption-button")
+            let mut el = div()
+                .id(icon_path)
+                .debug_selector(move || format!("win-{name}"))
+                .w(btn_w)
+                .h(btn_h)
                 .flex()
                 .items_center()
                 .justify_center()
+                .rounded(radius)
+                .bg(idle_bg)
                 .cursor_pointer()
-                .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
-                .hover(move |d| d.bg(hover))
-                .when_else(
-                    windows,
-                    // Native hit-testing provides Windows Snap and invokes the close guard.
-                    |d| d.w(px(46.)).h(px(HEIGHT)).window_control_area(area),
-                    |d| {
-                        d.size(px(28.))
-                            .rounded_full()
-                            .bg(Rgba { a: 0.12, ..accent })
-                            .on_click(cx.listener(move |app, _, w, cx| match area {
-                                Min => w.minimize_window(),
-                                Max => w.zoom_window(),
-                                Close if app.confirm_exit(cx) => w.remove_window(),
-                                _ => {}
-                            }))
-                    },
-                )
-                .child(
-                    glyph(path, if windows { 15. } else { 17. }, ink).when(area == Close, |icon| {
-                        icon.group_hover("caption-button", |s| s.text_color(rgb(0xffffff)))
-                    }),
-                );
-            controls = controls.child(button);
-        }
-        controls
+                .group("window-control")
+                .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                .hover(move |s| s.bg(hover_color));
+            if windows_style {
+                // Windows owns hit testing, Snap Layouts and close requests.
+                el = el.window_control_area(area);
+            } else {
+                el = el
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |app, _, w, cx| match area {
+                        Min => w.minimize_window(),
+                        Max => w.zoom_window(),
+                        Close if app.confirm_exit(cx) => w.remove_window(),
+                        _ => {}
+                    }));
+            }
+            el.child(
+                glyph(icon_path, icon_size.into(), ink).when(area == Close, |icon| {
+                    icon.group_hover("window-control", |v| v.text_color(rgb(0xffffff)))
+                }),
+            )
+        };
+        div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap(gap)
+            .when(!windows_style, |v| {
+                v.pl(px(6.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            })
+            .when(windows_style || supported.minimize, |v| {
+                v.child(btn("minimize", "最小化", Min))
+            })
+            .when(windows_style || supported.maximize, |v| {
+                v.child(btn(maximize_icon, maximize_label, Max))
+            })
+            .child(btn("close", "关闭", Close))
     }
     pub fn icon_ink(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
@@ -398,7 +429,7 @@ mod tests {
             assert!(left_gap.size.width > px(32.), "{chrome:?} {left_gap:?}");
             let gap = cx.debug_bounds("header-space").unwrap();
             assert!(gap.size.width > px(32.), "{chrome:?} {gap:?}");
-            let close = cx.debug_bounds("icons/window-close.svg");
+            let close = cx.debug_bounds("win-close");
             if chrome == Chrome::Mac {
                 let title = cx.debug_bounds("mac-title").unwrap();
                 assert_eq!(title.size.height, px(super::MAC_TITLE));
@@ -411,11 +442,17 @@ mod tests {
                 continue;
             }
             let close = close.unwrap();
-            let min = cx.debug_bounds("icons/window-minimize.svg").unwrap();
+            let min = cx.debug_bounds("win-minimize").unwrap();
             let max = cx
-                .debug_bounds("icons/window-maximize.svg")
-                .or_else(|| cx.debug_bounds("icons/window-restore.svg"))
+                .debug_bounds("win-maximize")
+                .or_else(|| cx.debug_bounds("win-restore"))
                 .unwrap();
+            if chrome == Chrome::Linux {
+                assert_eq!(close.size, gpui::size(px(28.), px(28.)));
+                assert_eq!(max.left() - min.right(), px(6.));
+                assert_eq!(close.left() - max.right(), px(6.));
+                assert!(edit.right() < min.left());
+            }
             assert!(min.right() <= max.left() && max.right() <= close.left());
             assert_eq!(
                 header.right() - close.right(),

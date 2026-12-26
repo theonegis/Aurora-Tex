@@ -3,6 +3,16 @@ use gpui_component::{Theme, ThemeMode};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf};
 
+#[cfg(target_os = "linux")]
+fn fontconfig_family(generic: &str) -> Option<String> {
+    let output = std::process::Command::new("fc-match")
+        .args(["-f", "%{family[0]}", generic])
+        .output()
+        .ok()?;
+    let family = String::from_utf8(output.stdout).ok()?;
+    (output.status.success() && !family.trim().is_empty()).then_some(family)
+}
+
 // Keep the empty setting portable. Resolve it on this machine for both the editor and sample.
 fn system_monospace() -> Option<String> {
     #[cfg(target_os = "macos")]
@@ -15,14 +25,7 @@ fn system_monospace() -> Option<String> {
     {
         static FAMILY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
         FAMILY
-            .get_or_init(|| {
-                let output = std::process::Command::new("fc-match")
-                    .args(["-f", "%{family[0]}", "monospace"])
-                    .output()
-                    .ok()?;
-                let family = String::from_utf8(output.stdout).ok()?;
-                (output.status.success() && !family.trim().is_empty()).then_some(family)
-            })
+            .get_or_init(|| fontconfig_family("monospace"))
             .clone()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -178,6 +181,15 @@ impl Settings {
             cx,
         );
         let t = Theme::global_mut(cx);
+        // On Linux GPUI's generic fallback can put Latin labels above the
+        // icon center. Use the desktop face and keep explicit UI overrides.
+        #[cfg(target_os = "linux")]
+        {
+            static UI: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+            if let Some(family) = UI.get_or_init(|| fontconfig_family("sans-serif")) {
+                t.font_family = family.clone().into();
+            }
+        }
         if let Some(family) = system_monospace() {
             t.mono_font_family = family.into();
         }

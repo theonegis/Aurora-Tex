@@ -13,6 +13,15 @@ pub(crate) fn spacer() -> Div {
 }
 
 impl Workspace {
+    pub(crate) fn section_icon(&self, path: &'static str) -> Div {
+        row()
+            .size(px(26.))
+            .rounded(px(8.))
+            .justify_center()
+            .flex_shrink_0()
+            .bg(self.tint())
+            .child(glyph(path, 16., self.style_settings().header_accent()))
+    }
     pub(crate) fn button(
         &self,
         id: impl Into<ElementId>,
@@ -27,7 +36,7 @@ impl Workspace {
             .id(id)
             .px_2()
             .py_1()
-            .rounded(px(7.))
+            .rounded(px(9.))
             .border_1()
             .border_color(self.line())
             .font_weight(FontWeight::SEMIBOLD)
@@ -159,7 +168,7 @@ impl Workspace {
             .size(px(30.))
             .flex_shrink_0()
             .group(path)
-            .rounded(px(6.))
+            .rounded(px(9.))
             .justify_center()
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
             .when(active, |b| {
@@ -365,7 +374,7 @@ impl Render for Workspace {
             .bg(rgb(card))
             .child(self.name_bar(cx))
             .child(
-                div().flex().flex_1().min_h_0().py_2().pr_1().child(
+                div().flex().flex_1().min_h_0().py_3().pr_2().child(
                     div()
                         .w_full()
                         .h_full()
@@ -381,6 +390,7 @@ impl Render for Workspace {
             .flex_1()
             .min_h_0()
             .overflow_scroll()
+            .when(self.inset() > 0., |v| v.rounded_b(px(workbench::RADIUS)))
             .px_4()
             .pb_4()
             .bg(rgb(if s.dark() { 0x222a36 } else { 0xe6ebf1 }));
@@ -610,7 +620,7 @@ impl Render for Workspace {
                     v.child(
                         row()
                             .px_3()
-                            .h(px(27.))
+                            .h(px(30.))
                             .gap_3()
                             .bg(rgb(card))
                             .border_t_1()
@@ -627,8 +637,10 @@ impl Render for Workspace {
                             })
                             .child(div().flex_1().truncate().child(self.status_text()))
                             .child(
-                                div()
+                                row()
+                                    .gap_1()
                                     .font_weight(FontWeight::MEDIUM)
+                                    .child(self.format.badge().size(px(15.)))
                                     .child(self.format.info().0),
                             )
                             .child(divider())

@@ -69,10 +69,13 @@ impl Workspace {
     pub fn name_bar(&self, cx: &Context<Self>) -> Div {
         let r = row()
             .debug_selector(|| "document-strip".into())
+            .when(self.panels[1] && self.inset() > 0., |v| {
+                v.rounded_t(px(workbench::RADIUS))
+            })
             .h(px(workbench::STRIP))
             .bg(self.well())
             .flex_shrink_0()
-            .px_1()
+            .px_2()
             .border_b_1()
             .border_color(self.line());
         if let Some((input, _)) = &self.rename {
@@ -91,7 +94,7 @@ impl Workspace {
         docs.sort_by_key(|d| d.id);
         let accent = self.settings.accent();
         let tint = self.tint();
-        let tab_width = (480. / docs.len() as f32).clamp(132., 192.);
+        let tab_width = (420. / docs.len() as f32).clamp(124., 184.);
         let mut tabs = row()
             .h_full()
             .text_size(px(13.))
@@ -119,9 +122,9 @@ impl Workspace {
                     .gap_1()
                     .pl_2()
                     .pr_1()
-                    .h(px(29.))
+                    .h(px(32.))
                     .w(px(tab_width))
-                    .rounded(px(7.))
+                    .rounded(px(9.))
                     .flex_shrink_0()
                     .border_1()
                     .border_color(transparent_black())
@@ -131,7 +134,8 @@ impl Workspace {
                         |v| {
                             v.bg(self.surface())
                                 .border_color(self.line())
-                                .text_color(self.icon_ink())
+                                .shadow_sm()
+                                .text_color(self.settings.header_accent())
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
                         |v| v.hover(move |v| v.bg(Rgba { a: 0.055, ..accent })),
@@ -226,62 +230,75 @@ impl Workspace {
         };
         let strip = row()
             .debug_selector(|| "sidebar-strip".into())
+            .rounded_t(px(workbench::RADIUS))
             .h(px(workbench::STRIP))
             .justify_center()
             .bg(self.well())
             .flex_shrink_0()
             .border_b_1()
             .border_color(self.line());
-        let tabs = self.joined(
-            28.,
-            [
-                (Tab::Outline, "目录", "phosphor-regular/tree-structure"),
-                (Tab::Files, "文件", "phosphor-regular/folder-open"),
-                (Tab::Search, "搜索", "phosphor-regular/magnifying-glass"),
-                (Tab::Library, "文献", "phosphor-regular/book-open"),
-                (Tab::Issues, "问题", "phosphor-regular/warning-circle"),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(i, (kind, label, icon))| {
-                let selected = kind == self.tab;
-                let ink = if selected {
-                    self.settings.header_accent()
-                } else {
-                    self.muted_ink()
-                };
-                row()
-                    .id(("tab", i))
-                    .gap(px(4.))
-                    .w(px(44.))
-                    .debug_selector(move || format!("side-tab-{i}").into())
-                    .justify_center()
-                    .rounded_md()
-                    .text_size(px(12.))
-                    .text_color(ink)
-                    .cursor_pointer()
-                    .when(selected, |d| d.bg(tint).font_weight(FontWeight::SEMIBOLD))
-                    .hover(move |d| d.bg(tint))
-                    .active(move |d| d.bg(Rgba { a: 0.23, ..tint }))
-                    .child(glyph(icon, 17., ink))
-                    .tooltip({
-                        let tip = self.tr(label);
-                        move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
-                    })
-                    .when(kind == Tab::Issues && !self.issues.is_empty(), |v| {
-                        v.child(div().size(px(6.)).rounded_full().bg(rgb(
-                            if self.preview.is_some() {
-                                0xd98534
-                            } else {
-                                0xda5456
-                            },
-                        )))
-                    })
-                    .on_click(
-                        cx.listener(move |app, _, w, cx| app.handle(Command::Tab(kind), w, cx)),
-                    )
-            }),
-        );
+        let tabs = row()
+            .gap_0()
+            .h(px(34.))
+            .p(px(2.))
+            .rounded(px(11.))
+            .bg(Rgba {
+                a: 0.065,
+                ..self.icon_ink()
+            })
+            .children(
+                [
+                    (Tab::Outline, "目录", "phosphor-regular/tree-structure"),
+                    (Tab::Files, "文件", "phosphor-regular/folder-open"),
+                    (Tab::Search, "搜索", "phosphor-regular/magnifying-glass"),
+                    (Tab::Library, "文献", "phosphor-regular/book-open"),
+                    (Tab::Issues, "问题", "phosphor-regular/warning-circle"),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (kind, label, icon))| {
+                    let selected = kind == self.tab;
+                    let ink = if selected {
+                        self.settings.header_accent()
+                    } else {
+                        self.muted_ink()
+                    };
+                    row()
+                        .id(("tab", i))
+                        .gap(px(4.))
+                        .w(px(44.))
+                        .h(px(30.))
+                        .debug_selector(move || format!("side-tab-{i}").into())
+                        .justify_center()
+                        .rounded_md()
+                        .text_size(px(12.))
+                        .text_color(ink)
+                        .cursor_pointer()
+                        .when_else(
+                            selected,
+                            |d| d.bg(self.surface()).rounded(px(9.)).shadow_sm(),
+                            |d| d.hover(move |d| d.bg(tint)),
+                        )
+                        .active(move |d| d.bg(Rgba { a: 0.23, ..tint }))
+                        .child(glyph(icon, 17., ink))
+                        .tooltip({
+                            let tip = self.tr(label);
+                            move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
+                        })
+                        .when(kind == Tab::Issues && !self.issues.is_empty(), |v| {
+                            v.child(div().size(px(6.)).rounded_full().bg(rgb(
+                                if self.preview.is_some() {
+                                    0xd98534
+                                } else {
+                                    0xda5456
+                                },
+                            )))
+                        })
+                        .on_click(
+                            cx.listener(move |app, _, w, cx| app.handle(Command::Tab(kind), w, cx)),
+                        )
+                }),
+            );
         let mut list = div()
             .id(("sidebar", self.tab as usize))
             .overflow_y_scroll()
@@ -298,13 +315,31 @@ impl Workspace {
             } else {
                 0xf7f9fb
             }))
-            .border_r_1()
-            .border_color(self.line())
+            .rounded(px(workbench::RADIUS))
             .child(strip.child(tabs));
         match self.tab {
             Tab::Search => return pane.child(self.search_panel(cx)),
             Tab::Library => return pane.child(self.library_panel(cx)),
             Tab::Outline => {
+                pane = pane.child(
+                    row()
+                        .px_3()
+                        .pt_3()
+                        .pb_1()
+                        .child(self.section_icon("phosphor-regular/tree-structure"))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.tr("目录")),
+                        )
+                        .child(spacer())
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(self.muted_ink())
+                                .child(self.headings.len().to_string()),
+                        ),
+                );
                 if self.headings.is_empty() {
                     list = list.child(empty(
                         "phosphor-regular/file-text",
@@ -321,13 +356,14 @@ impl Workspace {
                             .pl(px(7. + 12. * h.depth.min(7) as f32))
                             .pr_2()
                             .gap(px(7.))
-                            .h(px(32.))
-                            .mb(px(2.))
-                            .rounded_md()
+                            .h(px(36.))
+                            .mb(px(3.))
+                            .rounded(px(9.))
                             .when(h.depth == 0, |v| v.font_weight(FontWeight::SEMIBOLD))
                             .child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if active == Some(i) {
                                         accent
                                     } else {
@@ -336,7 +372,11 @@ impl Workspace {
                                     .child(format!("H{}", h.depth + 1)),
                             )
                             .cursor_pointer()
-                            .when(active == Some(i), |d| d.bg(tint).text_color(accent))
+                            .when(active == Some(i), |d| {
+                                d.bg(tint)
+                                    .text_color(self.settings.header_accent())
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
                             .hover(move |d| d.bg(tint))
                             .child(div().min_w_0().flex_1().truncate().child(h.title.clone()))
                             .child(div().text_xs().opacity(0.65).child((line + 1).to_string()))

@@ -9,16 +9,13 @@ impl Workspace {
     /// One outline for the set. Each following cell owns the 1px seam, including
     /// its hit area. Only the outside corners round on hover, selection or press.
     pub fn joined(&self, height: f32, cells: impl IntoIterator<Item = Stateful<Div>>) -> Div {
-        let stroke = if self.style_settings().dark() {
-            rgb(0x536174)
-        } else {
-            rgb(0xcbd5df)
-        };
+        let stroke = self.line();
         let mut group = row()
             .gap_0()
             .h(px(height))
             .flex_shrink_0()
-            .rounded(px(7.))
+            .rounded(px(9.))
+            .shadow_sm()
             .bg(self.surface())
             .border_1()
             .border_color(stroke);
@@ -28,10 +25,10 @@ impl Workspace {
                 cell.rounded_none()
                     .flex_shrink_0()
                     .h(px(height - 2.))
-                    .when(i == 0, |v| v.rounded_tl(px(6.)).rounded_bl(px(6.)))
+                    .when(i == 0, |v| v.rounded_tl(px(8.)).rounded_bl(px(8.)))
                     .when(i != 0, |v| v.border_l_1().border_color(stroke))
                     .when(cells.peek().is_none(), |v| {
-                        v.rounded_tr(px(6.)).rounded_br(px(6.))
+                        v.rounded_tr(px(8.)).rounded_br(px(8.))
                     }),
             );
         }
@@ -356,7 +353,11 @@ impl Workspace {
                         .active(move |v| v.bg(Rgba { a: 0.23, ..tint }))
                         .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
                 })
-                .child(value)
+                .child(
+                    div()
+                        .when(cfg!(target_os = "linux"), |v| v.pt(px(2.)))
+                        .child(value),
+                )
         };
         let pages = self.joined(
             28.,
@@ -390,6 +391,7 @@ impl Workspace {
         );
         row()
             .id("preview-controls")
+            .when(self.inset() > 0., |v| v.rounded_t(px(workbench::RADIUS)))
             .debug_selector(|| "preview-strip".into())
             .h(px(workbench::STRIP))
             .gap(px(if compact { 5. } else { 8. }))
@@ -400,10 +402,16 @@ impl Workspace {
             .border_color(self.line())
             .when(width > 445., |v| {
                 v.child(
-                    div()
-                        .text_size(px(12.))
+                    row()
+                        .gap_2()
+                        .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(self.muted_ink())
+                        .text_color(self.icon_ink())
+                        .child(self.section_icon(if markdown {
+                            "phosphor-regular/book-open"
+                        } else {
+                            "phosphor-regular/file-pdf"
+                        }))
                         .child(if self.format == Format::Markdown {
                             self.tr("阅读预览")
                         } else {

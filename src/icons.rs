@@ -10,6 +10,11 @@ macro_rules! icons {
     }
 }
 icons!(
+    // Colloid GTK symbolic masks from AuroraPDF.
+    "window-controls/window-minimize",
+    "window-controls/window-maximize",
+    "window-controls/window-restore",
+    "window-controls/window-close",
     "math/0",
     "math/1",
     "math/2",

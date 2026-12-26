@@ -67,7 +67,8 @@ impl Workspace {
     fn block(&self) -> Div {
         column()
             .flex_shrink_0()
-            .rounded(px(12.))
+            .rounded(px(14.))
+            .shadow_sm()
             .border_1()
             .border_color(self.line())
             .bg(self.surface())
@@ -78,7 +79,7 @@ impl Workspace {
             .gap_2()
             .child(
                 div()
-                    .text_sm()
+                    .text_size(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.tr(title)),
             )
@@ -861,8 +862,15 @@ impl Workspace {
                     .rounded(px(8.))
                     .px_3()
                     .cursor_pointer()
-                    .when(selected, |v| v.bg(tint).font_weight(FontWeight::SEMIBOLD))
-                    .hover(move |v| v.bg(tint))
+                    .when_else(
+                        selected,
+                        |v| {
+                            v.bg(self.surface())
+                                .shadow_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                        },
+                        |v| v.hover(move |v| v.bg(tint)),
+                    )
                     .child(glyph(
                         icon,
                         19.,
