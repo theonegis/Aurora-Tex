@@ -13,6 +13,15 @@ pub(crate) fn spacer() -> Div {
 }
 
 impl Workspace {
+    pub(crate) fn section_icon(&self, path: &'static str) -> Div {
+        row()
+            .size(px(26.))
+            .rounded(px(8.))
+            .justify_center()
+            .flex_shrink_0()
+            .bg(self.tint())
+            .child(glyph(path, 16., self.style_settings().header_accent()))
+    }
     pub(crate) fn button(
         &self,
         id: impl Into<ElementId>,
@@ -28,7 +37,7 @@ impl Workspace {
             .id(id)
             .px_2()
             .py_1()
-            .rounded(px(7.))
+            .rounded(px(9.))
             .border_1()
             .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
@@ -202,9 +211,10 @@ impl Workspace {
             .child(
                 glyph(path, 17., foreground)
                     .when(disabled && !active, |v| v.opacity(0.4))
-                    .when(!disabled && !primary && matches!(cmd, Command::Clean), |icon| {
-                        icon.group_hover(path, |s| s.text_color(rgb(0xff3b30)))
-                    }),
+                    .when(
+                        !disabled && !primary && matches!(cmd, Command::Clean),
+                        |icon| icon.group_hover(path, |s| s.text_color(rgb(0xff3b30))),
+                    ),
             )
     }
     pub fn build_state(&self) -> (&'static str, &'static str, Rgba) {
@@ -269,26 +279,71 @@ impl Workspace {
             }))
     }
     pub(crate) fn math_panel(&self, cx: &Context<Self>) -> Div {
-        let mut panel = column().p_4().gap_3();
+        use math::CATEGORIES;
+        let tint = self.tint();
         let hover = self.hover_fill();
         let press = self.active_fill();
         let ink = self.settings.header_accent();
-        for (label, indices, cols) in [
-            ("常用公式", 0..10, 5),
-            ("希腊字母", 10..23, 13),
-            ("数学符号", 23..math::ITEMS.len(), 11),
-        ] {
+        let tabs = row()
+            .gap_1()
+            .p_1()
+            .rounded(px(11.))
+            .bg(self.well())
+            .children(CATEGORIES.iter().enumerate().map(|(i, (name, _))| {
+                row()
+                    .id(("math-category", i))
+                    .debug_selector(move || (*name).into())
+                    .flex_1()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .h(px(32.))
+                    .text_size(px(13.))
+                    .whitespace_nowrap()
+                    .when_else(
+                        i == self.math_category,
+                        |v| {
+                            v.bg(self.surface())
+                                .text_color(ink)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .shadow_sm()
+                        },
+                        |v| {
+                            v.cursor_pointer()
+                                .text_color(self.icon_ink())
+                                .hover(move |v| v.bg(tint))
+                        },
+                    )
+                    .child(self.tr(name))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.math_category = i;
+                        cx.notify();
+                    }))
+            }));
+        let mut panel = column().p_4().gap_3().child(tabs);
+        let mut index = CATEGORIES[..self.math_category]
+            .iter()
+            .flat_map(|(_, sections)| sections.iter())
+            .map(|s| s.items.len())
+            .sum::<usize>();
+        for group in CATEGORIES[self.math_category].1 {
+            let (width, height) = match group.columns {
+                3 => (196., 58.),
+                4 => (144., 58.),
+                5 => (112., 32.),
+                _ => (24., 24.),
+            };
             let mut section = column().gap_1().child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(12.))
                     .text_color(self.muted_ink())
-                    .child(self.tr(label)),
+                    .child(self.tr(group.title)),
             );
-            for chunk in indices.collect::<Vec<_>>().chunks(cols) {
+            for chunk in group.items.chunks(group.columns) {
                 let mut keys = row().gap(px(5.));
-                for &i in chunk {
-                    let (label, latex, typst) = math::ITEMS[i];
+                for &(label, latex, typst) in chunk {
+                    let i = index;
+                    index += 1;
                     let tip = match self.format {
                         Format::Markdown => label,
                         Format::Typst => typst,
@@ -297,10 +352,11 @@ impl Workspace {
                     keys = keys.child(
                         row()
                             .id(("formula-item", i))
+                            .debug_selector(move || typst.into())
                             .group("formula-item")
                             .flex_1()
                             .justify_center()
-                            .h(px(34.))
+                            .h(px(f32::max(36., height + 4.)))
                             .bg(self.well())
                             .border_1()
                             .border_color(self.line())
@@ -315,11 +371,8 @@ impl Workspace {
                                 svg()
                                     .path(format!("math/{i}"))
                                     .flex_shrink_0()
-                                    .when_else(
-                                        i < 10,
-                                        |v| v.w(px(112.)).h(px(32.)),
-                                        |v| v.size(px(24.)),
-                                    )
+                                    .w(px(width))
+                                    .h(px(height))
                                     .text_color(self.icon_ink())
                                     .group_hover("formula-item", move |v| v.text_color(ink)),
                             )
@@ -365,7 +418,6 @@ impl Render for Workspace {
             } else {
                 s.editor.clone().into()
             });
-        let focus_mode = self.nav.restore.is_some();
         let source = column()
             .debug_selector(|| "source-pane".into())
             .w(px(self.source_width(w)))
@@ -379,23 +431,14 @@ impl Render for Workspace {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .py_2()
-                    .pr_1()
-                    .when(focus_mode, |v| v.justify_center())
+                    .py_3()
+                    .pr_2()
                     .child(
                         div()
                             .w_full()
                             .h_full()
-                            .flex()
-                            .justify_center()
                             .debug_selector(|| "editor-body".into())
-                            .child(
-                                div()
-                                    .w_full()
-                                    .h_full()
-                                    .when(focus_mode, |v| v.max_w(px(820.)))
-                                    .child(editor),
-                            ),
+                            .child(editor),
                     )
                     .when_some(self.selection_format_bar(cx), |v, bar| v.child(bar)),
             );
@@ -407,6 +450,7 @@ impl Render for Workspace {
             .flex_1()
             .min_h_0()
             .overflow_scroll()
+            .when(self.inset() > 0., |v| v.rounded_b(px(workbench::RADIUS)))
             .px_4()
             .pb_4()
             .bg(rgb(if s.dark() { 0x161618 } else { 0xeaeaef }));
@@ -450,12 +494,7 @@ impl Render for Workspace {
                                 .h(px(height)),
                         )
                         .when(self.eye_care && s.dark(), |v| {
-                            v.child(
-                                div()
-                                    .absolute()
-                                    .inset_0()
-                                    .bg(rgba(0x1f191248)),
-                            )
+                            v.child(div().absolute().inset_0().bg(rgba(0x1f191248)))
                         })
                         .when_some(
                             self.linked
@@ -594,18 +633,18 @@ impl Render for Workspace {
                     .on_action(cx.listener(|s, _: &InsertImageAction, w, cx| {
                         s.handle(Command::InsertImage, w, cx)
                     }))
-                    .on_action(cx.listener(|s, _: &ExportPdf, w, cx| {
-                        s.handle(Command::Export, w, cx)
-                    }))
+                    .on_action(
+                        cx.listener(|s, _: &ExportPdf, w, cx| s.handle(Command::Export, w, cx)),
+                    )
                     .on_action(cx.listener(|s, _: &OpenExternalPdfAction, w, cx| {
                         s.handle(Command::OpenExternalPdf, w, cx)
                     }))
-                    .on_action(cx.listener(|s, _: &ZoomIn, w, cx| {
-                        s.handle(Command::Zoom(10), w, cx)
-                    }))
-                    .on_action(cx.listener(|s, _: &ZoomOut, w, cx| {
-                        s.handle(Command::Zoom(-10), w, cx)
-                    }))
+                    .on_action(
+                        cx.listener(|s, _: &ZoomIn, w, cx| s.handle(Command::Zoom(10), w, cx)),
+                    )
+                    .on_action(
+                        cx.listener(|s, _: &ZoomOut, w, cx| s.handle(Command::Zoom(-10), w, cx)),
+                    )
                     .on_action(cx.listener(|s, _: &ResetZoomAction, w, cx| {
                         s.handle(Command::ResetZoom, w, cx)
                     }))
@@ -618,12 +657,14 @@ impl Render for Workspace {
                     .on_action(cx.listener(|s, _: &SwapPanesAction, w, cx| {
                         s.handle(Command::SwapPanes, w, cx)
                     }))
-                    .on_action(cx.listener(|s, _: &FitPageAction, w, cx| {
-                        s.handle(Command::FitPage, w, cx)
-                    }))
-                    .on_action(cx.listener(|s, _: &ToggleEyeCareAction, w, cx| {
-                        s.handle(Command::ToggleEyeCare, w, cx)
-                    }))
+                    .on_action(
+                        cx.listener(|s, _: &FitPageAction, w, cx| {
+                            s.handle(Command::FitPage, w, cx)
+                        }),
+                    )
+                    .on_action(cx.listener(
+                        |s, _: &ToggleEyeCareAction, w, cx| s.handle(Command::ToggleEyeCare, w, cx),
+                    ))
                 },
             )
             .on_action(
@@ -699,7 +740,7 @@ impl Render for Workspace {
                     v.child(
                         row()
                             .px_3()
-                            .h(px(26.))
+                            .h(px(30.))
                             .gap_3()
                             .bg(self.chrome_bar())
                             .border_t_1()
@@ -742,15 +783,15 @@ impl Render for Workspace {
                                             Format::Typst => {
                                                 app.handle(Command::Preferences, w, cx);
                                                 app.handle(
-                                                    Command::Category(
-                                                        preferences::Category::Typst,
-                                                    ),
+                                                    Command::Category(preferences::Category::Typst),
                                                     w,
                                                     cx,
                                                 );
                                             }
                                         }
                                     }))
+                                    .gap_1()
+                                    .child(self.format.badge().size(px(15.)))
                                     .child(self.format.info().0),
                             )
                             .child(divider())
@@ -803,11 +844,7 @@ impl Render for Workspace {
                                                     self.tr("字符")
                                                 )
                                             } else {
-                                                format!(
-                                                    "{} {}   ·   UTF-8",
-                                                    total,
-                                                    self.tr("字符")
-                                                )
+                                                format!("{} {}   ·   UTF-8", total, self.tr("字符"))
                                             }
                                         } else {
                                             format!("{} {}   ·   UTF-8", total, self.tr("字符"))

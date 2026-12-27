@@ -49,7 +49,8 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 - 工具栏可分别显示或隐藏侧栏、编辑器和预览。点击「目录」中的标题跳转。「文件」支持选择文件夹和刷新，点击星标指定本次会话的 LaTeX 主文件，再点一次取消。独立的 LaTeX 论文无需指定主文件。
 - 设定主文件后，项目内的 LaTeX 文稿统一以它为编译入口。建议将子文件放在主文件目录内，使用 `\input{chapters/intro}` 引用。编译时用临时副本读取打开标签中尚未保存的修改。修改子文件后请重新编译需要更新的标签。
 - 点击底栏左侧的编译状态查看问题、行号和修复提示。点击可定位的问题跳转到对应文件。底栏还显示光标行列、字符数和编码。
-- 工具栏的公式按钮提供常用公式、希腊字母和符号。LaTeX 与 Typst 插入对应语法，Markdown 插入 Unicode 文本。点击查找按钮后展开替换，可单次替换或全部替换当前文稿。
+- 公式面板按常用、希腊字母、高等数学、线性代数和概率统计分类。希腊字母分大小写各 24 个。在「高等数学」中可插入带或不带大括号的多行公式与分段函数，在「线性代数」中可插入矩阵、行列式和方程组。LaTeX 与 Typst 插入可编辑的公式源码，Markdown 插入 Unicode 文本。
+- 点击查找按钮后展开替换，可单次替换或全部替换当前文稿。
 
 ## 自动保存和恢复
 
@@ -162,3 +163,5 @@ AuroraTex 采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。商业使用�
 感谢 [FeatherTex](https://github.com/framrt/FeatherTex) 的作者和贡献者。AuroraTex 的源码编辑与预览分栏、编译和导出流程参考了 FeatherTex 的部分交互设计。AuroraTex 使用 GPUI 独立实现，界面与主题设计借鉴 AuroraPDF。
 
 工具栏和设置控件使用 [Lucide Icons](https://github.com/lucide-icons/lucide)（`stroke-width: 1.65`，[ISC 许可](assets/lucide/LICENSE)）。文稿类型标志来自 [Simple Icons](https://github.com/simple-icons/simple-icons) 14.2.0（[CC0](assets/simple/LICENSE)）。所选 SVG 编译进应用，运行时无需联网。
+
+Linux 客户端窗口按钮复用 AuroraPDF 的实现及其 Colloid GTK 符号图标。Required Notice: Copyright (c) 2026 Zhenyu Tan. AuroraPDF was originally created by Zhenyu Tan (https://theonegis.github.io).

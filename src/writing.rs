@@ -98,11 +98,7 @@ pub fn count_words(text: &str) -> WordStats {
         .split("\n\n")
         .filter(|block| !block.trim().is_empty())
         .count();
-    let reading_minutes = if words == 0 {
-        0
-    } else {
-        words.div_ceil(300)
-    };
+    let reading_minutes = if words == 0 { 0 } else { words.div_ceil(300) };
     WordStats {
         chars,
         chars_no_space,
@@ -307,11 +303,15 @@ pub fn block_snippet(format: Format, kind: BlockSnippet) -> &'static str {
 
         (Format::Markdown, BlockSnippet::MathBlock) => "$$\nE = mc^2\n$$\n",
         (Format::Typst, BlockSnippet::MathBlock) => "$ E = m c^2 $\n",
-        (Format::Latex, BlockSnippet::MathBlock) => "\\begin{equation}\n  E = mc^2\n\\end{equation}\n",
+        (Format::Latex, BlockSnippet::MathBlock) => {
+            "\\begin{equation}\n  E = mc^2\n\\end{equation}\n"
+        }
 
         (Format::Markdown, BlockSnippet::CodeBlock) => "```\n代码内容\n```\n",
         (Format::Typst, BlockSnippet::CodeBlock) => "```text\n代码内容\n```\n",
-        (Format::Latex, BlockSnippet::CodeBlock) => "\\begin{verbatim}\n代码内容\n\\end{verbatim}\n",
+        (Format::Latex, BlockSnippet::CodeBlock) => {
+            "\\begin{verbatim}\n代码内容\n\\end{verbatim}\n"
+        }
 
         (Format::Markdown, BlockSnippet::Quote) => "> 引用内容\n",
         (Format::Typst, BlockSnippet::Quote) => "#quote(block: true)[\n  引用内容\n]\n",
@@ -396,12 +396,7 @@ struct PaletteEntry {
 }
 
 impl Workspace {
-    pub fn apply_inline(
-        &mut self,
-        kind: InlineFormat,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn apply_inline(&mut self, kind: InlineFormat, w: &mut Window, cx: &mut Context<Self>) {
         self.panels[1] = true;
         self.preferences = false;
         let format = self.format;
@@ -419,12 +414,7 @@ impl Workspace {
         });
     }
 
-    pub fn insert_text_snippet(
-        &mut self,
-        text: String,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn insert_text_snippet(&mut self, text: String, w: &mut Window, cx: &mut Context<Self>) {
         self.panels[1] = true;
         self.preferences = false;
         self.editor.update(cx, |e, cx| {
@@ -435,7 +425,10 @@ impl Workspace {
 
     pub fn insert_image_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(img_path) = rfd::FileDialog::new()
-            .add_filter(self.tr("图片"), &["png", "jpg", "jpeg", "svg", "pdf", "webp"])
+            .add_filter(
+                self.tr("图片"),
+                &["png", "jpg", "jpeg", "svg", "pdf", "webp"],
+            )
             .pick_file()
         {
             let snippet = image_snippet(self.format, self.path.as_deref(), &img_path);
@@ -472,7 +465,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         let mut dialog = rfd::FileDialog::new()
-            .add_filter("LaTeX / Typst / Markdown / BibTeX", &["tex", "typ", "md", "bib"])
+            .add_filter(
+                "LaTeX / Typst / Markdown / BibTeX",
+                &["tex", "typ", "md", "bib"],
+            )
             .set_file_name("chapter.tex");
         if let Some(root) = &self.project.folder {
             dialog = dialog.set_directory(root);
@@ -533,9 +529,7 @@ impl Workspace {
         let q = query.trim().to_lowercase();
         let mut items = Vec::new();
         let mut push = |label: &str, hint: &str, icon: &'static str, cmd: Command| {
-            if q.is_empty()
-                || label.to_lowercase().contains(&q)
-                || hint.to_lowercase().contains(&q)
+            if q.is_empty() || label.to_lowercase().contains(&q) || hint.to_lowercase().contains(&q)
             {
                 items.push(PaletteEntry {
                     label: label.to_string(),
@@ -546,32 +540,117 @@ impl Workspace {
             }
         };
         let mac = cfg!(target_os = "macos");
-        push(self.tr("新建文稿"), if mac { "⌘N" } else { "Ctrl+N" }, "lucide/file-plus", NewMenu);
-        push(self.tr("打开文件"), if mac { "⌘O" } else { "Ctrl+O" }, "lucide/folder-open", Open);
-        push(self.tr("保存"), if mac { "⌘S" } else { "Ctrl+S" }, "lucide/floppy-disk", Save(false));
-        push(self.tr("导出 PDF"), if mac { "⇧⌘E" } else { "Ctrl+Shift+E" }, "lucide/file-arrow-down", Export);
-        push(self.tr("系统阅读器打开 PDF"), "", "lucide/arrow-square-out", OpenExternalPdf);
-        push(self.tr("立即编译"), if mac { "⌘↵" } else { "Ctrl+Enter" }, "lucide/play", Build);
-        push(self.tr("专注写作"), "F8", "lucide/arrows-out-simple", FocusMode);
-        push(self.tr("交换编辑与预览位置"), "", "lucide/arrows-left-right", SwapPanes);
+        push(
+            self.tr("新建文稿"),
+            if mac { "⌘N" } else { "Ctrl+N" },
+            "lucide/file-plus",
+            NewMenu,
+        );
+        push(
+            self.tr("打开文件"),
+            if mac { "⌘O" } else { "Ctrl+O" },
+            "lucide/folder-open",
+            Open,
+        );
+        push(
+            self.tr("保存"),
+            if mac { "⌘S" } else { "Ctrl+S" },
+            "lucide/floppy-disk",
+            Save(false),
+        );
+        push(
+            self.tr("导出 PDF"),
+            if mac { "⇧⌘E" } else { "Ctrl+Shift+E" },
+            "lucide/file-arrow-down",
+            Export,
+        );
+        push(
+            self.tr("系统阅读器打开 PDF"),
+            "",
+            "lucide/arrow-square-out",
+            OpenExternalPdf,
+        );
+        push(
+            self.tr("立即编译"),
+            if mac { "⌘↵" } else { "Ctrl+Enter" },
+            "lucide/play",
+            Build,
+        );
+        push(
+            self.tr("专注写作"),
+            "F8",
+            "lucide/arrows-out-simple",
+            FocusMode,
+        );
+        push(
+            self.tr("交换编辑与预览位置"),
+            "",
+            "lucide/arrows-left-right",
+            SwapPanes,
+        );
         push(self.tr("适配整页 / 宽度"), "", "lucide/fit-width", FitPage);
-        push(self.tr("恢复 100%"), "", "lucide/magnifying-glass", ResetZoom);
+        push(
+            self.tr("恢复 100%"),
+            "",
+            "lucide/magnifying-glass",
+            ResetZoom,
+        );
         push(self.tr("插入表格"), "3×3", "lucide/grid", InsertTable(3, 3));
         push(self.tr("插入图片"), "", "lucide/gallery", InsertImage);
         push(self.tr("公式与符号"), "", "lucide/sigma", Math);
-        push(self.tr("加粗"), if mac { "⌘B" } else { "Ctrl+B" }, "lucide/text-bold", FormatInline(InlineFormat::Bold));
-        push(self.tr("斜体"), if mac { "⌘I" } else { "Ctrl+I" }, "lucide/text-italic", FormatInline(InlineFormat::Italic));
-        push(self.tr("切换注释"), if mac { "⌘/" } else { "Ctrl+/" }, "lucide/code", FormatInline(InlineFormat::Comment));
+        push(
+            self.tr("加粗"),
+            if mac { "⌘B" } else { "Ctrl+B" },
+            "lucide/text-bold",
+            FormatInline(InlineFormat::Bold),
+        );
+        push(
+            self.tr("斜体"),
+            if mac { "⌘I" } else { "Ctrl+I" },
+            "lucide/text-italic",
+            FormatInline(InlineFormat::Italic),
+        );
+        push(
+            self.tr("切换注释"),
+            if mac { "⌘/" } else { "Ctrl+/" },
+            "lucide/code",
+            FormatInline(InlineFormat::Comment),
+        );
         push(self.tr("字数统计"), "", "lucide/info", StatsPopover);
-        push(self.tr("项目搜索"), if mac { "⇧⌘F" } else { "Ctrl+Shift+F" }, "lucide/magnifying-glass", Tab(sidebar::Tab::Search));
-        push(self.tr("文献库"), "", "lucide/book-open", Tab(sidebar::Tab::Library));
-        push(self.tr("编译问题"), "", "lucide/warning-circle", Tab(sidebar::Tab::Issues));
+        push(
+            self.tr("项目搜索"),
+            if mac { "⇧⌘F" } else { "Ctrl+Shift+F" },
+            "lucide/magnifying-glass",
+            Tab(sidebar::Tab::Search),
+        );
+        push(
+            self.tr("文献库"),
+            "",
+            "lucide/book-open",
+            Tab(sidebar::Tab::Library),
+        );
+        push(
+            self.tr("编译问题"),
+            "",
+            "lucide/warning-circle",
+            Tab(sidebar::Tab::Issues),
+        );
         push(self.tr("切换护眼纸张"), "", "lucide/moon", ToggleEyeCare);
-        push(self.tr("设置"), if mac { "⌘," } else { "Ctrl+," }, "lucide/gear-six", Preferences);
+        push(
+            self.tr("设置"),
+            if mac { "⌘," } else { "Ctrl+," },
+            "lucide/gear-six",
+            Preferences,
+        );
         for doc in self.documents() {
             if doc.id != self.id {
                 let name = doc.name(self);
-                push(&name, self.tr("切换标签"), "lucide/file-text", SelectDoc(doc.id));
+                push(
+                    &name,
+                    self.tr("切换标签"),
+                    "lucide/file-text",
+                    SelectDoc(doc.id),
+                );
             }
         }
         for h in &self.headings {
@@ -653,13 +732,7 @@ impl Workspace {
             );
         }
         bar = bar
-            .child(
-                div()
-                    .w(px(1.))
-                    .h(px(14.))
-                    .mx(px(3.))
-                    .bg(self.line()),
-            )
+            .child(div().w(px(1.)).h(px(14.)).mx(px(3.)).bg(self.line()))
             .child(
                 div()
                     .pr_1()
@@ -711,9 +784,21 @@ impl Workspace {
         }
 
         let blocks = [
-            ("H1", "一级标题", Command::InsertBlock(BlockSnippet::Heading(1))),
-            ("H2", "二级标题", Command::InsertBlock(BlockSnippet::Heading(2))),
-            ("H3", "三级标题", Command::InsertBlock(BlockSnippet::Heading(3))),
+            (
+                "H1",
+                "一级标题",
+                Command::InsertBlock(BlockSnippet::Heading(1)),
+            ),
+            (
+                "H2",
+                "二级标题",
+                Command::InsertBlock(BlockSnippet::Heading(2)),
+            ),
+            (
+                "H3",
+                "三级标题",
+                Command::InsertBlock(BlockSnippet::Heading(3)),
+            ),
         ];
         let mut h_row = row().gap(px(4.));
         for (i, (tag, tip, cmd)) in blocks.into_iter().enumerate() {
@@ -742,15 +827,35 @@ impl Workspace {
         for (ri, pair) in [
             [
                 ("lucide/gallery", "插入图片", Command::InsertImage),
-                ("lucide/sigma", "独立公式", Command::InsertBlock(BlockSnippet::MathBlock)),
+                (
+                    "lucide/sigma",
+                    "独立公式",
+                    Command::InsertBlock(BlockSnippet::MathBlock),
+                ),
             ],
             [
-                ("lucide/code", "代码块", Command::InsertBlock(BlockSnippet::CodeBlock)),
-                ("lucide/quote", "引用块", Command::InsertBlock(BlockSnippet::Quote)),
+                (
+                    "lucide/code",
+                    "代码块",
+                    Command::InsertBlock(BlockSnippet::CodeBlock),
+                ),
+                (
+                    "lucide/quote",
+                    "引用块",
+                    Command::InsertBlock(BlockSnippet::Quote),
+                ),
             ],
             [
-                ("lucide/tree-structure", "无序列表", Command::InsertBlock(BlockSnippet::BulletList)),
-                ("lucide/link-simple", "交叉引用", Command::InsertBlock(BlockSnippet::CrossRef)),
+                (
+                    "lucide/tree-structure",
+                    "无序列表",
+                    Command::InsertBlock(BlockSnippet::BulletList),
+                ),
+                (
+                    "lucide/link-simple",
+                    "交叉引用",
+                    Command::InsertBlock(BlockSnippet::CrossRef),
+                ),
             ],
         ]
         .into_iter()
@@ -895,7 +1000,14 @@ impl Workspace {
                         .cursor_pointer()
                         .when_else(i == 0, |v| v.bg(tint), |v| v.hover(move |v| v.bg(hover)))
                         .child(glyph(entry.icon, 16., self.icon_ink()))
-                        .child(div().flex_1().min_w_0().truncate().text_sm().child(entry.label))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .child(entry.label),
+                        )
                         .when(!entry.hint.is_empty(), |v| {
                             v.child(
                                 div()
@@ -966,7 +1078,10 @@ impl Workspace {
             .child(stat_row("中文字数", all.cjk.to_string()))
             .child(stat_row("英文词数", all.latin_words.to_string()))
             .child(stat_row("字符数（含空格）", all.chars.to_string()))
-            .child(stat_row("字符数（不含空格）", all.chars_no_space.to_string()))
+            .child(stat_row(
+                "字符数（不含空格）",
+                all.chars_no_space.to_string(),
+            ))
             .child(stat_row("段落数", all.paragraphs.to_string()))
             .child(stat_row("行数", all.lines.to_string()))
             .child(stat_row(
@@ -983,10 +1098,25 @@ impl Workspace {
         let mut items = column().p_1().gap(px(2.)).min_w(px(176.));
         let rows: Vec<(&'static str, &'static str, bool, Command)> = vec![
             ("lucide/note-pencil", "重命名", true, Command::Rename),
-            ("lucide/copy", "复制路径", has_path, Command::CopyDocPath(menu.doc_id)),
-            ("lucide/folder-open", "在访达中显示", has_path, Command::RevealDoc(menu.doc_id)),
+            (
+                "lucide/copy",
+                "复制路径",
+                has_path,
+                Command::CopyDocPath(menu.doc_id),
+            ),
+            (
+                "lucide/folder-open",
+                "在访达中显示",
+                has_path,
+                Command::RevealDoc(menu.doc_id),
+            ),
             ("lucide/x", "关闭标签", true, Command::CloseDoc(menu.doc_id)),
-            ("lucide/trash", "关闭其他标签", has_others, Command::CloseOtherDocs(menu.doc_id)),
+            (
+                "lucide/trash",
+                "关闭其他标签",
+                has_others,
+                Command::CloseOtherDocs(menu.doc_id),
+            ),
         ];
         for (i, (icon, label, enabled, cmd)) in rows.into_iter().enumerate() {
             items = items.child(
@@ -1001,9 +1131,7 @@ impl Workspace {
                     .when(enabled, |v| {
                         v.cursor_pointer()
                             .hover(move |v| v.bg(hover))
-                            .on_click(cx.listener(move |app, _, w, cx| {
-                                app.handle(cmd, w, cx)
-                            }))
+                            .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
                     })
                     .child(glyph(icon, 15., self.icon_ink()))
                     .child(self.tr(label)),

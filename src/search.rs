@@ -214,12 +214,7 @@ impl Workspace {
                 row()
                     .child(self.tr("项目搜索"))
                     .child(spacer())
-                    .child(self.icon(
-                        "lucide/folder-open",
-                        "打开文件夹",
-                        Command::Folder,
-                        cx,
-                    )),
+                    .child(self.icon("lucide/folder-open", "打开文件夹", Command::Folder, cx)),
             )
             .child(
                 div()

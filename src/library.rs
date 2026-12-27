@@ -247,12 +247,7 @@ impl Workspace {
                 row()
                     .child(self.button("add-bib", "导入 .bib", Command::ImportBib, false, cx))
                     .child(spacer())
-                    .child(self.icon(
-                        "lucide/arrows-clockwise",
-                        "刷新",
-                        Command::Reindex,
-                        cx,
-                    )),
+                    .child(self.icon("lucide/arrows-clockwise", "刷新", Command::Reindex, cx)),
             )
             .child(
                 div()

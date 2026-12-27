@@ -69,21 +69,19 @@ impl Workspace {
     pub fn name_bar(&self, cx: &Context<Self>) -> Div {
         let r = row()
             .debug_selector(|| "document-strip".into())
+            .when(self.panels[1] && self.inset() > 0., |v| {
+                v.rounded_t(px(workbench::RADIUS))
+            })
             .h(px(workbench::STRIP))
             .bg(self.chrome_bar())
             .flex_shrink_0()
-            .px_1()
+            .px_2()
             .border_b_1()
             .border_color(self.line());
         if let Some((input, _)) = &self.rename {
             return r
                 .child(div().flex_1().min_w_0().child(Input::new(input)))
-                .child(self.icon(
-                    "lucide/check",
-                    "确认改名",
-                    Command::CommitName,
-                    cx,
-                ))
+                .child(self.icon("lucide/check", "确认改名", Command::CommitName, cx))
                 .child(self.icon("lucide/x", "取消", Command::CancelName, cx));
         }
         let close_tip = self.tr("关闭标签");
@@ -120,9 +118,9 @@ impl Workspace {
                     .gap_1()
                     .pl_2()
                     .pr_1()
-                    .h(px(29.))
+                    .h(px(32.))
                     .w(px(tab_width))
-                    .rounded(px(7.))
+                    .rounded(px(9.))
                     .flex_shrink_0()
                     .border_1()
                     .border_color(transparent_black())
@@ -132,8 +130,8 @@ impl Workspace {
                         |v| {
                             v.bg(self.elevated())
                                 .border_color(self.line())
-                                .shadow_xs()
-                                .text_color(self.icon_ink())
+                                .shadow_sm()
+                                .text_color(self.settings.header_accent())
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
                         |v| v.hover(move |v| v.bg(hover)),
@@ -238,6 +236,7 @@ impl Workspace {
         };
         let strip = row()
             .debug_selector(|| "sidebar-strip".into())
+            .rounded_t(px(workbench::RADIUS))
             .h(px(workbench::STRIP))
             .justify_center()
             .bg(self.chrome_bar())
@@ -312,13 +311,31 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .bg(self.sidebar_bg())
-            .border_r_1()
-            .border_color(self.line())
+            .rounded(px(workbench::RADIUS))
             .child(strip.child(tabs));
         match self.tab {
             Tab::Search => return pane.child(self.search_panel(cx)),
             Tab::Library => return pane.child(self.library_panel(cx)),
             Tab::Outline => {
+                pane = pane.child(
+                    row()
+                        .px_3()
+                        .pt_3()
+                        .pb_1()
+                        .child(self.section_icon("lucide/tree-structure"))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.tr("目录")),
+                        )
+                        .child(spacer())
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(self.muted_ink())
+                                .child(self.headings.len().to_string()),
+                        ),
+                );
                 if self.headings.is_empty() {
                     list = list.child(empty(
                         "lucide/file-text",
@@ -335,13 +352,14 @@ impl Workspace {
                             .pl(px(7. + 12. * h.depth.min(7) as f32))
                             .pr_2()
                             .gap(px(7.))
-                            .h(px(28.))
-                            .mb(px(2.))
-                            .rounded(px(6.))
+                            .h(px(36.))
+                            .mb(px(3.))
+                            .rounded(px(9.))
                             .when(h.depth == 0, |v| v.font_weight(FontWeight::SEMIBOLD))
                             .child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if active == Some(i) {
                                         accent
                                     } else {
@@ -376,12 +394,7 @@ impl Workspace {
                             Command::NewProjectFile,
                             cx,
                         ))
-                        .child(self.icon(
-                            "lucide/arrows-clockwise",
-                            "刷新",
-                            Command::Refresh,
-                            cx,
-                        )),
+                        .child(self.icon("lucide/arrows-clockwise", "刷新", Command::Refresh, cx)),
                 );
                 if let Some(root) = &self.project.folder {
                     pane = pane.child(
@@ -398,8 +411,7 @@ impl Workspace {
                             ),
                     );
                     if self.project.files.is_empty() {
-                        list =
-                            list.child(empty("lucide/file-text", "此目录没有支持的文稿"));
+                        list = list.child(empty("lucide/file-text", "此目录没有支持的文稿"));
                     }
                     for (i, path) in self.project.files.iter().enumerate() {
                         let format = Format::detect(path).unwrap();
@@ -534,11 +546,7 @@ impl Workspace {
                             .hover(move |d| d.bg(hover).border_color(accent))
                             .child(
                                 row()
-                                    .child(glyph(
-                                        "lucide/warning-circle",
-                                        16.,
-                                        issue_color,
-                                    ))
+                                    .child(glyph("lucide/warning-circle", 16., issue_color))
                                     .child(
                                         div()
                                             .font_weight(FontWeight::BOLD)

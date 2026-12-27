@@ -157,14 +157,12 @@ impl Workspace {
             .gap_3()
             .p_4()
             .child(
-                row()
-                    .child(glyph("lucide/heart", 19., accent))
-                    .child(
-                        div()
-                            .text_size(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.tr("支持作者")),
-                    ),
+                row().child(glyph("lucide/heart", 19., accent)).child(
+                    div()
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.tr("支持作者")),
+                ),
             )
             .child(
                 div()

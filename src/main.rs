@@ -203,6 +203,7 @@ struct Workspace {
     eye_care: bool,
     palette: Option<writing::PaletteState>,
     tab_menu: Option<writing::TabMenu>,
+    math_category: usize,
     typst_path: Option<PathBuf>,
     typst_version: String,
     tab: Tab,
@@ -322,6 +323,7 @@ impl Workspace {
             eye_care: false,
             palette: None,
             tab_menu: None,
+            math_category: 0,
             #[cfg(test)]
             test_chrome: None,
             header_press: None,
@@ -645,10 +647,7 @@ impl Workspace {
             _ => false,
         };
         if self.popup_open()
-            && !matches!(
-                cmd,
-                SubmitJump | PaletteSubmit | Templates(_) | Insert(_)
-            )
+            && !matches!(cmd, SubmitJump | PaletteSubmit | Templates(_) | Insert(_))
         {
             self.dismiss(w, cx);
         }
@@ -757,10 +756,7 @@ impl Workspace {
                             .and_then(Path::file_name)
                             .and_then(|s| s.to_str())
                             .unwrap_or("current");
-                        let line = it
-                            .line
-                            .map(|n| format!(":{}", n + 1))
-                            .unwrap_or_default();
+                        let line = it.line.map(|n| format!(":{}", n + 1)).unwrap_or_default();
                         format!("[{file}{line}] {} — {}", it.summary, it.detail)
                     })
                     .collect::<Vec<_>>()
@@ -770,7 +766,10 @@ impl Workspace {
             }
             TabContext(id, position) => {
                 self.select_doc(id, w, cx);
-                self.tab_menu = Some(writing::TabMenu { doc_id: id, position });
+                self.tab_menu = Some(writing::TabMenu {
+                    doc_id: id,
+                    position,
+                });
             }
             CloseOtherDocs(keep_id) => {
                 let ids: Vec<usize> = self

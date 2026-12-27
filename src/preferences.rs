@@ -113,7 +113,7 @@ impl Workspace {
             .gap_2()
             .child(
                 div()
-                    .text_sm()
+                    .text_size(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.tr(title)),
             )
@@ -1189,11 +1189,7 @@ impl Workspace {
                                             .child(self.tr(t.name()))
                                             .child(spacer())
                                             .when(selected, |v| {
-                                                v.child(glyph(
-                                                    "lucide/check",
-                                                    16.,
-                                                    accent,
-                                                ))
+                                                v.child(glyph("lucide/check", 16., accent))
                                             }),
                                     )
                                     .child(

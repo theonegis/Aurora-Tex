@@ -148,10 +148,7 @@ pub fn menus(english: bool, cx: &App) {
             items: vec![
                 MenuItem::action(label("切换侧栏", "Toggle Sidebar"), ToggleSidebarAction),
                 MenuItem::action(label("切换预览", "Toggle Preview"), TogglePreviewAction),
-                MenuItem::action(
-                    label("交换编辑与预览", "Swap Panes"),
-                    SwapPanesAction,
-                ),
+                MenuItem::action(label("交换编辑与预览", "Swap Panes"), SwapPanesAction),
                 MenuItem::action(label("专注写作 (F8)", "Focus Mode (F8)"), FocusWriting),
                 MenuItem::Separator,
                 shortcut(label("放大", "Zoom In"), "=", cmd, Box::new(ZoomIn)),
@@ -172,12 +169,7 @@ pub fn menus(english: bool, cx: &App) {
         Menu {
             name: label("排版", "Typeset").into(),
             items: vec![
-                shortcut(
-                    label("立即编译", "Build"),
-                    "\r",
-                    cmd,
-                    Box::new(Build),
-                ),
+                shortcut(label("立即编译", "Build"), "\r", cmd, Box::new(Build)),
                 shortcut(
                     label("定位到 PDF", "Reveal in PDF"),
                     "j",

@@ -178,16 +178,8 @@ impl Workspace {
             let history = self.tool_group(
                 30.,
                 [
-                    tool(
-                        "lucide/caret-left",
-                        "上一个编辑位置",
-                        History(false),
-                    ),
-                    tool(
-                        "lucide/caret-right",
-                        "下一个编辑位置",
-                        History(true),
-                    ),
+                    tool("lucide/caret-left", "上一个编辑位置", History(false)),
+                    tool("lucide/caret-right", "下一个编辑位置", History(true)),
                 ],
             );
             let writing = self.tool_group(
@@ -221,11 +213,7 @@ impl Workspace {
                     30.,
                     [
                         tool("lucide/sidebar", "侧栏", Toggle(Panel::Sidebar)),
-                        tool(
-                            "lucide/note-pencil",
-                            "编辑器",
-                            Toggle(Panel::Editor),
-                        ),
+                        tool("lucide/note-pencil", "编辑器", Toggle(Panel::Editor)),
                         tool("lucide/file-pdf", "预览", Toggle(Panel::Preview)),
                     ],
                 )
@@ -234,11 +222,7 @@ impl Workspace {
             let arrange = self.tool_group(
                 30.,
                 [
-                    tool(
-                        "lucide/arrows-left-right",
-                        "交换编辑与预览位置",
-                        SwapPanes,
-                    ),
+                    tool("lucide/arrows-left-right", "交换编辑与预览位置", SwapPanes),
                     tool(
                         if focus {
                             "lucide/arrows-in-simple"
@@ -295,11 +279,7 @@ impl Workspace {
                     Mode(!s.latex_auto),
                 );
                 left.child(self.joined(30., [self.engine_button(cx), mode, build]))
-                    .child(tool(
-                        "lucide/trash",
-                        "清理当前文稿的 build 编译文件",
-                        Clean,
-                    ))
+                    .child(tool("lucide/trash", "清理当前文稿的 build 编译文件", Clean))
                     .child(divider())
             } else if self.format == Format::Typst {
                 left.child(build).child(divider())
@@ -367,7 +347,14 @@ impl Workspace {
                         .active(move |v| v.bg(active))
                         .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
                 })
-                .child(value)
+                .child(
+                    div()
+                        // Optical centering for Linux digits beside the square SVGs.
+                        .when(cfg!(target_os = "linux"), |v| {
+                            v.pt(px(3. / w.scale_factor()))
+                        })
+                        .child(value),
+                )
         };
         let pages = self.joined(
             28.,
@@ -413,6 +400,7 @@ impl Workspace {
         };
         row()
             .id("preview-controls")
+            .when(self.inset() > 0., |v| v.rounded_t(px(workbench::RADIUS)))
             .debug_selector(|| "preview-strip".into())
             .h(px(workbench::STRIP))
             .gap(px(if compact { 5. } else { 8. }))
@@ -423,10 +411,16 @@ impl Workspace {
             .border_color(self.line())
             .when(width > 500., |v| {
                 v.child(
-                    div()
-                        .text_size(px(12.))
+                    row()
+                        .gap_2()
+                        .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(self.muted_ink())
+                        .text_color(self.icon_ink())
+                        .child(self.section_icon(if markdown {
+                            "lucide/book-open"
+                        } else {
+                            "lucide/file-pdf"
+                        }))
                         .child(if self.format == Format::Markdown {
                             self.tr("阅读预览")
                         } else {
@@ -473,6 +467,58 @@ mod tests {
     use gpui::{px, size, AppContext, TestAppContext};
 
     #[gpui::test]
+    fn formula_categories_and_insertion(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.simulate_resize(size(px(940.), px(580.)));
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.settings.english = true;
+                app.load(None, Format::Latex, String::new(), w, cx);
+                app.handle(Command::Math, w, cx);
+            })
+        });
+        cx.run_until_parked();
+        for (name, sections) in crate::math::CATEGORIES {
+            let tab = cx.debug_bounds(name).unwrap();
+            cx.simulate_click(tab.center(), Default::default());
+            cx.run_until_parked();
+            let menu = cx.debug_bounds("toolbar-popup").unwrap();
+            assert!(menu.bottom() < px(580.));
+            for section in *sections {
+                for (_, _, typst) in section.items {
+                    let button = cx.debug_bounds(typst).unwrap();
+                    assert!(button.left() >= menu.left() && button.right() <= menu.right());
+                    assert!(button.top() > tab.bottom() && button.bottom() <= menu.bottom());
+                }
+            }
+        }
+        let tab = cx.debug_bounds("线性代数").unwrap();
+        cx.simulate_click(tab.center(), Default::default());
+        cx.run_until_parked();
+        let i = crate::math::items()
+            .position(|(_, _, t)| *t == "mat(a,b;c,d)")
+            .unwrap();
+        let button = cx.debug_bounds("mat(a,b;c,d)").unwrap();
+        cx.simulate_click(button.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert!(!app.math_open);
+            assert_eq!(
+                app.editor.read(cx).value().as_str(),
+                crate::math::snippet(i, Format::Latex, "")
+            );
+        });
+    }
+
+    #[gpui::test]
     fn segmented_controls_and_menu_switching(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         cx.update(bind_workspace_keys);
@@ -495,17 +541,13 @@ mod tests {
         for width in [940., 1260.] {
             cx.simulate_resize(size(px(width), px(650.)));
             cx.run_until_parked();
-            let find = cx
-                .debug_bounds("icon-lucide/magnifying-glass")
-                .unwrap();
+            let find = cx.debug_bounds("icon-lucide/magnifying-glass").unwrap();
             let jump = cx.debug_bounds("icon-lucide/equals").unwrap();
             let math = cx.debug_bounds("icon-lucide/sigma").unwrap();
             assert!(find.right() <= jump.left() && jump.right() <= math.left());
             let layout = cx.debug_bounds("layout-group").unwrap();
             let edit = cx.debug_bounds("editing-group").unwrap();
-            let export = cx
-                .debug_bounds("icon-lucide/file-arrow-down")
-                .unwrap();
+            let export = cx.debug_bounds("icon-lucide/file-arrow-down").unwrap();
             assert!(
                 (edit.center().x - px(width / 2.)).abs() <= px(1.),
                 "{edit:?}"
