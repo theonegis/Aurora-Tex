@@ -25,6 +25,13 @@ else
 fi
 read -r -a parents <<< "${ID_LIKE:-}"
 family=$(package_family "$ID" "${parents[@]}")
+if (( $# )); then
+    if [[ $# != 2 || $1 != --format || ! ${2:-} =~ ^(deb|rpm)$ ]]; then
+        echo 'Usage: package-linux.sh [--format deb|rpm]' >&2
+        exit 2
+    fi
+    family=$2
+fi
 tools=(cargo)
 if [[ $family == deb ]]; then
     tools+=(dpkg dpkg-deb dpkg-shlibdeps)

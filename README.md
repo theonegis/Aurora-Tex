@@ -2,7 +2,11 @@
 
 用 Rust 和 GPUI 编写的中文桌面写作工具。在同一个窗口中编辑 Markdown、Typst 和 LaTeX，左侧浏览目录和项目文件，中间写源码，右侧阅读实时排版的 Markdown 或连续预览 PDF。适合从日常笔记到中文论文的写作。
 
+[下载 AuroraTex 1.0.0 安装包并查看发行说明](https://github.com/theonegis/AuroraTex/releases/tag/v1.0.0)
+
 ## 开始写作
+
+按 Ctrl+K（macOS 为 ⌘K）打开命令面板。
 
 点击工具栏的「新建文稿」选择格式和模板，或直接打开 UTF-8 文稿。鼠标悬停在图标上可查看操作名称和快捷键。
 
@@ -149,6 +153,10 @@ cargo test --locked
 | macOS | `./scripts/package-macos.sh` | DMG，拖入 Applications 安装。默认本地临时签名，可通过 `CODESIGN_IDENTITY` 指定证书。公证需单独处理。 |
 | Linux | `./scripts/package-linux.sh` | 根据 os-release 中的 ID 和 ID_LIKE 选择 DEB 或 RPM。Debian/Ubuntu 需要 dpkg-dev，Fedora 等需要 rpm-build。其他包格式暂不支持。 |
 | Windows | `.\scripts\package-windows.ps1` | PowerShell 和 NSIS 3 生成当前用户的 EXE 安装包，附带开始菜单快捷方式和卸载程序。 |
+
+Linux 默认根据发行版选择包格式。已安装两套打包工具的构建机也可通过 `--format deb` 或 `--format rpm` 指定格式。
+
+在 GitHub Actions 中从 `main` 手动运行 Desktop release，或推送与 Cargo.toml 版本匹配的 `vX.Y.Z` 标签。工作流在三个系统完成打包后，连同 `SHA256SUMS` 和 `releases/vX.Y.Z.md` 发行说明一起发布。
 
 脚本默认使用临时构建目录并在结束时清理。若已指定 `CARGO_TARGET_DIR`，构建缓存由调用者管理。安装包包含图标和许可文件。LaTeX 和 Poppler 仍由用户的系统提供。
 
