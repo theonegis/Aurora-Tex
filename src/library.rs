@@ -187,7 +187,7 @@ impl Workspace {
             .overflow_y_scroll()
             .flex_1()
             .gap_1();
-        let tint = self.tint();
+        let hover = self.hover_fill();
         let query = library.filter.read(cx).value().to_lowercase();
         let mut count = 0;
         for (index, e) in library.index.entries.iter().enumerate() {
@@ -208,9 +208,11 @@ impl Workspace {
                     .gap_1()
                     .flex_shrink_0()
                     .bg(self.surface())
-                    .rounded_md()
+                    .border_1()
+                    .border_color(self.line())
+                    .rounded(px(8.))
                     .cursor_pointer()
-                    .hover(move |v| v.bg(tint))
+                    .hover(move |v| v.bg(hover))
                     .child(
                         div()
                             .truncate()
@@ -246,7 +248,7 @@ impl Workspace {
                     .child(self.button("add-bib", "导入 .bib", Command::ImportBib, false, cx))
                     .child(spacer())
                     .child(self.icon(
-                        "phosphor-regular/arrows-clockwise",
+                        "lucide/arrows-clockwise",
                         "刷新",
                         Command::Reindex,
                         cx,
@@ -268,7 +270,7 @@ impl Workspace {
             )
             .child(
                 row()
-                    .child(glyph("phosphor-regular/book-open", 15., self.muted_ink()))
+                    .child(glyph("lucide/book-open", 15., self.muted_ink()))
                     .child(format!("{} · {count}", self.tr("文献"))),
             )
             .when(count > 100, |v| {

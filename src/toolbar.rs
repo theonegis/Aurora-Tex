@@ -9,19 +9,18 @@ impl Workspace {
     /// One outline for the set. Each following cell owns the 1px seam, including
     /// its hit area. Only the outside corners round on hover, selection or press.
     pub fn joined(&self, height: f32, cells: impl IntoIterator<Item = Stateful<Div>>) -> Div {
-        let stroke = if self.style_settings().dark() {
-            rgb(0x536174)
-        } else {
-            rgb(0xcbd5df)
-        };
+        let dark = self.style_settings().dark();
+        let outer = rgba(if dark { 0xffffff16 } else { 0x00000014 });
+        let seam = rgba(if dark { 0xffffff12 } else { 0x00000010 });
+        let track = rgba(if dark { 0xffffff0d } else { 0x0000000a });
         let mut group = row()
             .gap_0()
             .h(px(height))
             .flex_shrink_0()
             .rounded(px(7.))
-            .bg(self.surface())
+            .bg(track)
             .border_1()
-            .border_color(stroke);
+            .border_color(outer);
         let mut cells = cells.into_iter().enumerate().peekable();
         while let Some((i, cell)) = cells.next() {
             group = group.child(
@@ -29,7 +28,7 @@ impl Workspace {
                     .flex_shrink_0()
                     .h(px(height - 2.))
                     .when(i == 0, |v| v.rounded_tl(px(6.)).rounded_bl(px(6.)))
-                    .when(i != 0, |v| v.border_l_1().border_color(stroke))
+                    .when(i != 0, |v| v.border_l_1().border_color(seam))
                     .when(cells.peek().is_none(), |v| {
                         v.rounded_tr(px(6.)).rounded_br(px(6.))
                     }),
@@ -45,8 +44,8 @@ impl Workspace {
         second: bool,
         cx: &Context<Self>,
     ) -> Div {
-        let fill = self.style_settings().header_accent();
-        let tint = self.tint();
+        let hover = self.hover_fill();
+        let active = self.active_fill();
         self.joined(
             32.,
             items.into_iter().enumerate().map(|(index, (label, cmd))| {
@@ -62,15 +61,16 @@ impl Workspace {
                     .when_else(
                         selected,
                         |v| {
-                            v.bg(tint)
-                                .text_color(fill)
+                            v.bg(self.elevated())
+                                .shadow_xs()
+                                .text_color(self.icon_ink())
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
                         |v| {
-                            v.text_color(self.icon_ink())
+                            v.text_color(self.muted_ink())
                                 .cursor_pointer()
-                                .hover(move |v| v.bg(Rgba { a: 0.08, ..fill }))
-                                .active(move |v| v.bg(tint))
+                                .hover(move |v| v.bg(hover))
+                                .active(move |v| v.bg(active))
                                 .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
                         },
                     )
@@ -117,7 +117,7 @@ impl Workspace {
                 .pl(px(12.))
                 .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }));
             shell(
-                bar.child(tool("phosphor-regular/arrow-left", "返回文稿", Preferences))
+                bar.child(tool("lucide/arrow-left", "返回文稿", Preferences))
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -137,7 +137,7 @@ impl Workspace {
                     30.,
                     [
                         tool(
-                            "phosphor-regular/file-plus",
+                            "lucide/file-plus",
                             if mac {
                                 "新建文稿  ⌘N"
                             } else {
@@ -146,7 +146,7 @@ impl Workspace {
                             NewMenu,
                         ),
                         tool(
-                            "phosphor-regular/folder-open",
+                            "lucide/folder-open",
                             if mac {
                                 "打开  ⌘O"
                             } else {
@@ -155,7 +155,7 @@ impl Workspace {
                             Open,
                         ),
                         tool(
-                            "phosphor-regular/floppy-disk",
+                            "lucide/floppy-disk",
                             if mac {
                                 "保存  ⌘S"
                             } else {
@@ -164,7 +164,7 @@ impl Workspace {
                             Save(false),
                         ),
                         tool(
-                            "phosphor-regular/floppy-disk-back",
+                            "lucide/floppy-disk-back",
                             if mac {
                                 "另存为  ⇧⌘S"
                             } else {
@@ -179,12 +179,12 @@ impl Workspace {
                 30.,
                 [
                     tool(
-                        "phosphor-regular/caret-left",
+                        "lucide/caret-left",
                         "上一个编辑位置",
                         History(false),
                     ),
                     tool(
-                        "phosphor-regular/caret-right",
+                        "lucide/caret-right",
                         "下一个编辑位置",
                         History(true),
                     ),
@@ -193,9 +193,9 @@ impl Workspace {
             let writing = self.tool_group(
                 30.,
                 [
-                    tool("phosphor-regular/magnifying-glass", "查找与替换", Find),
+                    tool("lucide/magnifying-glass", "查找与替换", Find),
                     tool(
-                        "phosphor-regular/equals",
+                        "lucide/equals",
                         if mac {
                             "转到行  ⌘L"
                         } else {
@@ -203,20 +203,30 @@ impl Workspace {
                         },
                         Prompt(false),
                     ),
-                    tool("phosphor-regular/sigma", "公式与符号", Math),
+                    tool("lucide/sigma", "公式与符号", Math),
+                    tool("lucide/add-square", "插入与格式", InsertMenu),
+                    tool(
+                        "lucide/command",
+                        if mac {
+                            "命令面板  ⌘K"
+                        } else {
+                            "命令面板  Ctrl+K"
+                        },
+                        CommandPalette,
+                    ),
                 ],
             );
             let layout = self
                 .joined(
                     30.,
                     [
-                        tool("phosphor-regular/sidebar", "侧栏", Toggle(Panel::Sidebar)),
+                        tool("lucide/sidebar", "侧栏", Toggle(Panel::Sidebar)),
                         tool(
-                            "phosphor-regular/note-pencil",
+                            "lucide/note-pencil",
                             "编辑器",
                             Toggle(Panel::Editor),
                         ),
-                        tool("phosphor-regular/file-pdf", "预览", Toggle(Panel::Preview)),
+                        tool("lucide/file-pdf", "预览", Toggle(Panel::Preview)),
                     ],
                 )
                 .debug_selector(|| "layout-group".into());
@@ -225,15 +235,15 @@ impl Workspace {
                 30.,
                 [
                     tool(
-                        "phosphor-regular/arrows-left-right",
+                        "lucide/arrows-left-right",
                         "交换编辑与预览位置",
                         SwapPanes,
                     ),
                     tool(
                         if focus {
-                            "phosphor-regular/arrows-in-simple"
+                            "lucide/arrows-in-simple"
                         } else {
-                            "phosphor-regular/arrows-out-simple"
+                            "lucide/arrows-out-simple"
                         },
                         if focus {
                             "退出专注模式  F8"
@@ -247,9 +257,9 @@ impl Workspace {
             let build = self
                 .icon(
                     if self.busy {
-                        "phosphor-regular/circle-notch"
+                        "lucide/circle-notch"
                     } else {
-                        "phosphor-regular/play"
+                        "lucide/play"
                     },
                     if mac {
                         "立即编译  ⌘Enter"
@@ -263,11 +273,11 @@ impl Workspace {
             let divider = || {
                 div()
                     .w(px(1.))
-                    .h(px(17.))
+                    .h(px(16.))
                     .flex_shrink_0()
-                    .bg(rgba(if s.dark() { 0xffffff40 } else { 0x23364730 }))
+                    .bg(rgba(if s.dark() { 0xffffff1c } else { 0x00000018 }))
             };
-            let export = tool("phosphor-regular/file-arrow-down", "导出 PDF", Export);
+            let export = tool("lucide/file-arrow-down", "导出 PDF", Export);
             // Equal flexible wings keep editing commands centered even when
             // the document format or the compositor's window controls change.
             let wing = || row().h_full().gap(gap).flex_1().min_w_0();
@@ -276,7 +286,7 @@ impl Workspace {
             let left = wing().child(inset()).child(files).child(divider());
             let left = if tex {
                 let mode = tool(
-                    "phosphor-regular/arrows-clockwise",
+                    "lucide/arrows-clockwise",
                     if s.latex_auto {
                         "自动编译已开启，点击切换为手动"
                     } else {
@@ -286,17 +296,17 @@ impl Workspace {
                 );
                 left.child(self.joined(30., [self.engine_button(cx), mode, build]))
                     .child(tool(
-                        "phosphor-regular/trash",
+                        "lucide/trash",
                         "清理当前文稿的 build 编译文件",
                         Clean,
                     ))
                     .child(divider())
             } else if self.format == Format::Typst {
-                left.child(self.joined(30., [build])).child(divider())
+                left.child(build).child(divider())
             } else {
                 left
             };
-            let left = left.child(self.joined(30., [export])).child(
+            let left = left.child(export).child(
                 self.header_space(chrome, w, cx)
                     .debug_selector(|| "header-space-left".into()),
             );
@@ -314,7 +324,7 @@ impl Workspace {
                 .child(arrange)
                 .child(divider())
                 .child(tool(
-                    "phosphor-regular/gear-six",
+                    "lucide/gear-six",
                     if mac {
                         "设置  ⌘,"
                     } else {
@@ -338,7 +348,8 @@ impl Workspace {
                 .w(px(if compact { 26. } else { 29. }))
         };
         let readout = |id: &'static str, tip: &'static str, value: String, cmd| {
-            let tint = self.tint();
+            let hover = self.hover_fill();
+            let active = self.active_fill();
             let tip = self.tr(tip);
             row()
                 .id(id)
@@ -352,8 +363,8 @@ impl Workspace {
                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
                 .when(n > 0 || markdown, |v| {
                     v.cursor_pointer()
-                        .hover(move |v| v.bg(tint))
-                        .active(move |v| v.bg(Rgba { a: 0.23, ..tint }))
+                        .hover(move |v| v.bg(hover))
+                        .active(move |v| v.bg(active))
                         .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
                 })
                 .child(value)
@@ -361,7 +372,7 @@ impl Workspace {
         let pages = self.joined(
             28.,
             [
-                tool("phosphor-regular/caret-left", "上一页", Page(-1)),
+                tool("lucide/caret-left", "上一页", Page(-1)),
                 readout(
                     "page-number",
                     "转到页",
@@ -372,22 +383,34 @@ impl Workspace {
                     },
                     Prompt(true),
                 ),
-                tool("phosphor-regular/caret-right", "下一页", Page(1)),
+                tool("lucide/caret-right", "下一页", Page(1)),
             ],
         );
         let zoom = self.joined(
             28.,
             [
-                tool("phosphor-regular/minus", "缩小", Zoom(-10)),
+                tool("lucide/minus", "缩小", Zoom(-10)),
                 readout(
                     "actual-zoom",
                     "恢复 100%",
                     format!("{}%", self.zoom),
                     ResetZoom,
                 ),
-                tool("phosphor-regular/plus", "放大", Zoom(10)),
+                tool("lucide/plus", "放大", Zoom(10)),
             ],
         );
+        let view_tools = {
+            let mut items = vec![tool("lucide/fit-width", "适配整页 / 宽度", FitPage)];
+            if self.style_settings().dark() && !compact {
+                items.push(tool("lucide/moon", "深色护眼纸张", ToggleEyeCare));
+            }
+            items.push(tool(
+                "lucide/arrow-square-out",
+                "系统阅读器打开 PDF",
+                OpenExternalPdf,
+            ));
+            self.joined(28., items)
+        };
         row()
             .id("preview-controls")
             .debug_selector(|| "preview-strip".into())
@@ -395,10 +418,10 @@ impl Workspace {
             .gap(px(if compact { 5. } else { 8. }))
             .px_2()
             .flex_shrink_0()
-            .bg(self.well())
+            .bg(self.chrome_bar())
             .border_b_1()
             .border_color(self.line())
-            .when(width > 445., |v| {
+            .when(width > 500., |v| {
                 v.child(
                     div()
                         .text_size(px(12.))
@@ -414,13 +437,14 @@ impl Workspace {
             .child(spacer())
             .when(!markdown, |v| v.child(pages))
             .child(zoom)
+            .child(view_tools)
             .when(self.panels[1], |v| {
                 let linked = self.settings.linked_scroll;
                 let sync = tool(
                     if linked {
-                        "phosphor-regular/link-simple"
+                        "lucide/link-simple"
                     } else {
-                        "phosphor-regular/link-simple-break"
+                        "lucide/link-simple-break"
                     },
                     if linked {
                         "关闭同步滚动"
@@ -430,7 +454,7 @@ impl Workspace {
                     QuickSync,
                 );
                 let reveal = tool(
-                    "phosphor-regular/note-pencil",
+                    "lucide/note-pencil",
                     if markdown {
                         "定位到预览中的当前段落"
                     } else {
@@ -472,15 +496,15 @@ mod tests {
             cx.simulate_resize(size(px(width), px(650.)));
             cx.run_until_parked();
             let find = cx
-                .debug_bounds("icon-phosphor-regular/magnifying-glass")
+                .debug_bounds("icon-lucide/magnifying-glass")
                 .unwrap();
-            let jump = cx.debug_bounds("icon-phosphor-regular/equals").unwrap();
-            let math = cx.debug_bounds("icon-phosphor-regular/sigma").unwrap();
+            let jump = cx.debug_bounds("icon-lucide/equals").unwrap();
+            let math = cx.debug_bounds("icon-lucide/sigma").unwrap();
             assert!(find.right() <= jump.left() && jump.right() <= math.left());
             let layout = cx.debug_bounds("layout-group").unwrap();
             let edit = cx.debug_bounds("editing-group").unwrap();
             let export = cx
-                .debug_bounds("icon-phosphor-regular/file-arrow-down")
+                .debug_bounds("icon-lucide/file-arrow-down")
                 .unwrap();
             assert!(
                 (edit.center().x - px(width / 2.)).abs() <= px(1.),
@@ -521,7 +545,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| assert!(view.read(cx).new_menu));
         for (button, expected) in [
-            ("icon-phosphor-regular/sigma", (true, false)),
+            ("icon-lucide/sigma", (true, false)),
             ("engine-choice", (false, true)),
             ("engine-choice", (false, false)),
         ] {

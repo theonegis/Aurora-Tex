@@ -6,19 +6,19 @@ pub const HEIGHT: f32 = 42.;
 const MAC_TITLE: f32 = 32.;
 
 impl Settings {
-    // Opaque material: tint only the header. No desktop capture or compositor effects.
+    // Aurora gradient stops; opaque here so contrast checks stay exact.
     fn header_stops(&self, active: bool) -> [Rgba; 2] {
         if !self.mica {
-            return [rgb(if self.dark() { 0x303947 } else { 0xffffff }); 2];
+            return [rgb(if self.dark() { 0x232326 } else { 0xfafafc }); 2];
         }
         let accent = self.accent();
         let mut neighbor = Hsla::from(accent);
-        neighbor.h = (neighbor.h + 0.115).fract();
+        neighbor.h = (neighbor.h + 0.10).fract();
         let strength = if active { 1. } else { 0.32 };
         let (base, left, right) = if self.dark() {
-            (rgb(0x252e3b), 0.18, 0.10)
+            (rgb(0x1f2026), 0.20, 0.11)
         } else {
-            (rgb(0xf8fafd), 0.22, 0.11)
+            (rgb(0xf6f7fb), 0.16, 0.08)
         };
         [
             base.blend(Rgba {
@@ -32,9 +32,14 @@ impl Settings {
         ]
     }
     pub fn header_background(&self, active: bool) -> Background {
-        let [left, right] = self.header_stops(active);
+        let [mut left, mut right] = self.header_stops(active);
+        if cfg!(target_os = "macos") && self.mica {
+            let alpha = if self.dark() { 0.80 } else { 0.78 };
+            left.a = alpha;
+            right.a = alpha;
+        }
         linear_gradient(
-            104.,
+            108.,
             linear_color_stop(left, 0.),
             linear_color_stop(right, 1.),
         )
@@ -92,8 +97,9 @@ impl Workspace {
     pub fn header(&self, chrome: Chrome, tools: Div, w: &Window) -> Div {
         let s = self.style_settings();
         let title = chrome.title_height(w);
-        let sheen = if s.dark() { 0xffffff0a } else { 0xffffff50 };
-        let stroke = if s.dark() { 0xffffff20 } else { 0x1e395822 };
+        let sheen = if s.dark() { 0xffffff12 } else { 0xffffff78 };
+        let stroke = if s.dark() { 0xffffff1c } else { 0x00000016 };
+        let catchlight = if s.dark() { 0xffffff1a } else { 0xffffffb8 };
         // One continuous background under both rows. AppKit owns the traffic lights.
         div()
             .flex()
@@ -108,6 +114,15 @@ impl Workspace {
                     linear_color_stop(rgba(sheen), 0.),
                     linear_color_stop(rgba(0xffffff00), 1.),
                 )))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(1.))
+                        .bg(rgba(catchlight)),
+                )
             })
             .when(title > 0., |v| {
                 v.child(
@@ -122,6 +137,7 @@ impl Workspace {
                         .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(self.icon_ink())
+                        .opacity(if w.is_window_active() { 0.9 } else { 0.5 })
                         .window_control_area(WindowControlArea::Drag)
                         .on_double_click(|_, w, _| w.titlebar_double_click())
                         .child("AuroraTex"),
@@ -241,9 +257,9 @@ impl Workspace {
     }
     pub fn icon_ink(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
-            0xe0e7f0
+            0xe5e5ea
         } else {
-            0x34495e
+            0x2c2c2e
         })
     }
 }

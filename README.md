@@ -161,4 +161,4 @@ AuroraTex 采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。商业使用�
 
 感谢 [FeatherTex](https://github.com/framrt/FeatherTex) 的作者和贡献者。AuroraTex 的源码编辑与预览分栏、编译和导出流程参考了 FeatherTex 的部分交互设计。AuroraTex 使用 GPUI 独立实现，界面与主题设计借鉴 AuroraPDF。
 
-工具栏和设置控件使用 [Phosphor Icons](https://github.com/phosphor-icons/core) 的 Regular 图标（@phosphor-icons/core 2.1.1，[MIT 许可](assets/phosphor-regular/LICENSE)）。文稿类型标志来自 [Simple Icons](https://github.com/simple-icons/simple-icons) 14.2.0（[CC0](assets/simple/LICENSE)）。所选 SVG 编译进应用，运行时无需联网。
+工具栏和设置控件使用 [Lucide Icons](https://github.com/lucide-icons/lucide)（`stroke-width: 1.65`，[ISC 许可](assets/lucide/LICENSE)）。文稿类型标志来自 [Simple Icons](https://github.com/simple-icons/simple-icons) 14.2.0（[CC0](assets/simple/LICENSE)）。所选 SVG 编译进应用，运行时无需联网。

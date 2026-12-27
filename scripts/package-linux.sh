@@ -47,7 +47,7 @@ install -Dm644 packaging/aurora-tex.svg "$root/usr/share/icons/hicolor/scalable/
 install -Dm644 packaging/aurora-tex.desktop "$root/usr/share/applications/aurora-tex.desktop"
 licenses="$root/usr/share/doc/aurora-tex"
 install -Dm644 LICENSE COMMERCIAL-LICENSE.md -t "$licenses"
-install -m644 assets/phosphor-regular/LICENSE "$licenses/Phosphor-LICENSE"
+install -m644 assets/lucide/LICENSE "$licenses/Lucide-LICENSE"
 install -m644 assets/simple/LICENSE "$licenses/Simple-Icons-LICENSE"
 if [[ $family == deb ]]; then
     arch=$(dpkg --print-architecture)

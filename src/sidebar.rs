@@ -70,7 +70,7 @@ impl Workspace {
         let r = row()
             .debug_selector(|| "document-strip".into())
             .h(px(workbench::STRIP))
-            .bg(self.well())
+            .bg(self.chrome_bar())
             .flex_shrink_0()
             .px_1()
             .border_b_1()
@@ -79,18 +79,19 @@ impl Workspace {
             return r
                 .child(div().flex_1().min_w_0().child(Input::new(input)))
                 .child(self.icon(
-                    "phosphor-regular/check",
+                    "lucide/check",
                     "确认改名",
                     Command::CommitName,
                     cx,
                 ))
-                .child(self.icon("phosphor-regular/x", "取消", Command::CancelName, cx));
+                .child(self.icon("lucide/x", "取消", Command::CancelName, cx));
         }
         let close_tip = self.tr("关闭标签");
         let mut docs: Vec<_> = self.documents().collect();
         docs.sort_by_key(|d| d.id);
         let accent = self.settings.accent();
-        let tint = self.tint();
+        let hover = self.hover_fill();
+        let press = self.active_fill();
         let tab_width = (480. / docs.len() as f32).clamp(132., 192.);
         let mut tabs = row()
             .h_full()
@@ -129,12 +130,13 @@ impl Workspace {
                     .when_else(
                         id == self.id,
                         |v| {
-                            v.bg(self.surface())
+                            v.bg(self.elevated())
                                 .border_color(self.line())
+                                .shadow_xs()
                                 .text_color(self.icon_ink())
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
-                        |v| v.hover(move |v| v.bg(Rgba { a: 0.055, ..accent })),
+                        |v| v.hover(move |v| v.bg(hover)),
                     )
                     .child(
                         row()
@@ -153,6 +155,12 @@ impl Workspace {
                                     app.handle(Command::Rename, w, cx);
                                 }
                             }))
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |app, e: &MouseDownEvent, w, cx| {
+                                    app.handle(Command::TabContext(id, e.position), w, cx);
+                                }),
+                            )
                             .child(
                                 doc.format
                                     .badge()
@@ -179,8 +187,9 @@ impl Workspace {
                             .justify_center()
                             .rounded_md()
                             .cursor_pointer()
-                            .hover(move |b| b.bg(Rgba { a: 0.22, ..accent }))
-                            .child(glyph("phosphor-regular/x", 13., self.muted_ink()))
+                            .hover(move |b| b.bg(hover))
+                            .active(move |b| b.bg(press))
+                            .child(glyph("lucide/x", 13., self.muted_ink()))
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.handle(Command::CloseDoc(id), w, cx)
                             })),
@@ -196,12 +205,13 @@ impl Workspace {
                 .justify_center()
                 .rounded_md()
                 .cursor_pointer()
-                .hover(move |v| v.bg(tint))
+                .hover(move |v| v.bg(hover))
+                .active(move |v| v.bg(press))
                 .tooltip({
                     let tip = self.tr("新建文稿");
                     move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
                 })
-                .child(glyph("phosphor-regular/plus", 16., self.icon_ink()))
+                .child(glyph("lucide/plus", 16., self.icon_ink()))
                 .on_click(cx.listener(|app, e: &ClickEvent, w, cx| {
                     app.handle(Command::NewMenu, w, cx);
                     if app.new_menu {
@@ -212,7 +222,9 @@ impl Workspace {
     }
     pub fn sidebar(&self, cx: &Context<Self>) -> Div {
         let accent = self.settings.accent();
-        let tint = Rgba { a: 0.12, ..accent };
+        let tint = self.tint();
+        let hover = self.hover_fill();
+        let press = self.active_fill();
         let empty = |path, message: &'static str| {
             column()
                 .items_center()
@@ -228,18 +240,18 @@ impl Workspace {
             .debug_selector(|| "sidebar-strip".into())
             .h(px(workbench::STRIP))
             .justify_center()
-            .bg(self.well())
+            .bg(self.chrome_bar())
             .flex_shrink_0()
             .border_b_1()
             .border_color(self.line());
         let tabs = self.joined(
             28.,
             [
-                (Tab::Outline, "目录", "phosphor-regular/tree-structure"),
-                (Tab::Files, "文件", "phosphor-regular/folder-open"),
-                (Tab::Search, "搜索", "phosphor-regular/magnifying-glass"),
-                (Tab::Library, "文献", "phosphor-regular/book-open"),
-                (Tab::Issues, "问题", "phosphor-regular/warning-circle"),
+                (Tab::Outline, "目录", "lucide/tree-structure"),
+                (Tab::Files, "文件", "lucide/folder-open"),
+                (Tab::Search, "搜索", "lucide/magnifying-glass"),
+                (Tab::Library, "文献", "lucide/book-open"),
+                (Tab::Issues, "问题", "lucide/warning-circle"),
             ]
             .into_iter()
             .enumerate()
@@ -260,9 +272,15 @@ impl Workspace {
                     .text_size(px(12.))
                     .text_color(ink)
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(tint).font_weight(FontWeight::SEMIBOLD))
-                    .hover(move |d| d.bg(tint))
-                    .active(move |d| d.bg(Rgba { a: 0.23, ..tint }))
+                    .when_else(
+                        selected,
+                        |d| {
+                            d.bg(self.elevated())
+                                .shadow_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                        },
+                        |d| d.hover(move |d| d.bg(hover)).active(move |d| d.bg(press)),
+                    )
                     .child(glyph(icon, 17., ink))
                     .tooltip({
                         let tip = self.tr(label);
@@ -271,9 +289,9 @@ impl Workspace {
                     .when(kind == Tab::Issues && !self.issues.is_empty(), |v| {
                         v.child(div().size(px(6.)).rounded_full().bg(rgb(
                             if self.preview.is_some() {
-                                0xd98534
+                                0xff9500
                             } else {
-                                0xda5456
+                                0xff3b30
                             },
                         )))
                     })
@@ -293,11 +311,7 @@ impl Workspace {
             .w(px(WIDTH))
             .flex_shrink_0()
             .h_full()
-            .bg(rgb(if self.settings.dark() {
-                0x2b3441
-            } else {
-                0xf7f9fb
-            }))
+            .bg(self.sidebar_bg())
             .border_r_1()
             .border_color(self.line())
             .child(strip.child(tabs));
@@ -307,7 +321,7 @@ impl Workspace {
             Tab::Outline => {
                 if self.headings.is_empty() {
                     list = list.child(empty(
-                        "phosphor-regular/file-text",
+                        "lucide/file-text",
                         "添加章节标题后，目录会自动更新。",
                     ));
                 }
@@ -321,9 +335,9 @@ impl Workspace {
                             .pl(px(7. + 12. * h.depth.min(7) as f32))
                             .pr_2()
                             .gap(px(7.))
-                            .h(px(32.))
+                            .h(px(28.))
                             .mb(px(2.))
-                            .rounded_md()
+                            .rounded(px(6.))
                             .when(h.depth == 0, |v| v.font_weight(FontWeight::SEMIBOLD))
                             .child(
                                 div()
@@ -336,8 +350,11 @@ impl Workspace {
                                     .child(format!("H{}", h.depth + 1)),
                             )
                             .cursor_pointer()
-                            .when(active == Some(i), |d| d.bg(tint).text_color(accent))
-                            .hover(move |d| d.bg(tint))
+                            .when_else(
+                                active == Some(i),
+                                |d| d.bg(tint).text_color(accent),
+                                |d| d.hover(move |d| d.bg(hover)),
+                            )
                             .child(div().min_w_0().flex_1().truncate().child(h.title.clone()))
                             .child(div().text_xs().opacity(0.65).child((line + 1).to_string()))
                             .on_click(cx.listener(move |app, _, w, cx| {
@@ -350,10 +367,17 @@ impl Workspace {
                 pane = pane.child(
                     row()
                         .p_2()
+                        .gap_1()
                         .child(self.button("folder", "选择文件夹", Command::Folder, false, cx))
                         .child(spacer())
                         .child(self.icon(
-                            "phosphor-regular/arrows-clockwise",
+                            "lucide/file-plus",
+                            "新建项目文件",
+                            Command::NewProjectFile,
+                            cx,
+                        ))
+                        .child(self.icon(
+                            "lucide/arrows-clockwise",
                             "刷新",
                             Command::Refresh,
                             cx,
@@ -375,7 +399,7 @@ impl Workspace {
                     );
                     if self.project.files.is_empty() {
                         list =
-                            list.child(empty("phosphor-regular/file-text", "此目录没有支持的文稿"));
+                            list.child(empty("lucide/file-text", "此目录没有支持的文稿"));
                     }
                     for (i, path) in self.project.files.iter().enumerate() {
                         let format = Format::detect(path).unwrap();
@@ -393,18 +417,21 @@ impl Workspace {
                         });
                         list = list.child(
                             row()
-                                .rounded_md()
+                                .rounded(px(6.))
                                 .gap_1()
                                 .px_1()
-                                .when(self.path.as_ref() == Some(path), |r| r.bg(tint))
+                                .when_else(
+                                    self.path.as_ref() == Some(path),
+                                    |r| r.bg(tint),
+                                    |r| r.hover(move |d| d.bg(hover)),
+                                )
                                 .child(
                                     row()
                                         .id(("file", i))
                                         .flex_1()
                                         .min_w_0()
-                                        .py_2()
+                                        .py_1()
                                         .cursor_pointer()
-                                        .hover(move |d| d.text_color(accent))
                                         .tooltip(move |w, cx| {
                                             gpui_component::tooltip::Tooltip::new(tip.clone())
                                                 .build(w, cx)
@@ -413,7 +440,13 @@ impl Workspace {
                                         .child(div().flex_1().truncate().child(label))
                                         .on_click(cx.listener(move |app, _, w, cx| {
                                             app.handle(Command::File(i), w, cx)
-                                        })),
+                                        }))
+                                        .on_mouse_down(
+                                            MouseButton::Right,
+                                            cx.listener(move |app, _, w, cx| {
+                                                app.handle(Command::RevealFile(i), w, cx)
+                                            }),
+                                        ),
                                 )
                                 .when(format == Format::Latex, |r| {
                                     r.child(
@@ -422,7 +455,7 @@ impl Workspace {
                                             .cursor_pointer()
                                             .p_1()
                                             .rounded_md()
-                                            .hover(move |d| d.bg(tint))
+                                            .hover(move |d| d.bg(hover))
                                             .tooltip(move |w, cx| {
                                                 gpui_component::tooltip::Tooltip::new(master_tip)
                                                     .build(w, cx)
@@ -445,14 +478,32 @@ impl Workspace {
                     }
                 } else {
                     list = list.child(empty(
-                        "phosphor-regular/folder-open",
+                        "lucide/folder-open",
                         "选择项目目录后，点击星标指定 LaTeX 主文件。",
                     ));
                 }
             }
             Tab::Issues => {
+                if !self.issues.is_empty() {
+                    pane = pane.child(
+                        row()
+                            .px_3()
+                            .pt_2()
+                            .pb_1()
+                            .text_xs()
+                            .text_color(self.muted_ink())
+                            .child(format!("{} {}", self.issues.len(), self.tr("项问题")))
+                            .child(spacer())
+                            .child(self.icon(
+                                "lucide/copy",
+                                "复制问题日志",
+                                Command::CopyIssues,
+                                cx,
+                            )),
+                    );
+                }
                 if self.issues.is_empty() {
-                    list = list.child(empty("phosphor-regular/check-circle", "暂无编译问题"));
+                    list = list.child(empty("lucide/check-circle", "暂无编译问题"));
                 }
                 for (i, item) in self.issues.iter().enumerate() {
                     let file = item
@@ -464,24 +515,29 @@ impl Workspace {
                     let location = item.line.map_or(file.to_owned(), |n| {
                         format!("{file} · {} {}", self.tr("行"), n + 1)
                     });
+                    let issue_color = if self.preview.is_some() {
+                        rgb(0xff9500)
+                    } else {
+                        rgb(0xff3b30)
+                    };
                     list = list.child(
                         column()
                             .id(("issue", i))
                             .bg(self.surface())
                             .p_3()
                             .mb_2()
-                            .rounded_lg()
+                            .rounded(px(10.))
                             .gap_2()
                             .border_1()
                             .border_color(self.line())
                             .cursor_pointer()
-                            .hover(move |d| d.bg(tint))
+                            .hover(move |d| d.bg(hover).border_color(accent))
                             .child(
                                 row()
                                     .child(glyph(
-                                        "phosphor-regular/warning-circle",
+                                        "lucide/warning-circle",
                                         16.,
-                                        rgb(0xd97842),
+                                        issue_color,
                                     ))
                                     .child(
                                         div()

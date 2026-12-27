@@ -203,7 +203,7 @@ impl Workspace {
     }
     pub fn search_panel(&self, cx: &Context<Self>) -> Div {
         let s = &self.search;
-        let tint = self.tint();
+        let hover = self.hover_fill();
         let mut panel = column()
             .flex_1()
             .min_h_0()
@@ -215,7 +215,7 @@ impl Workspace {
                     .child(self.tr("项目搜索"))
                     .child(spacer())
                     .child(self.icon(
-                        "phosphor-regular/folder-open",
+                        "lucide/folder-open",
                         "打开文件夹",
                         Command::Folder,
                         cx,
@@ -326,11 +326,11 @@ impl Workspace {
                     row()
                         .id(("hit", shown))
                         .flex_shrink_0()
-                        .rounded_md()
+                        .rounded(px(6.))
                         .p_1()
                         .gap_2()
                         .cursor_pointer()
-                        .hover(move |v| v.bg(tint))
+                        .hover(move |v| v.bg(hover))
                         .child(
                             div()
                                 .text_xs()

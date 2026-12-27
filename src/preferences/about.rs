@@ -77,7 +77,7 @@ impl Workspace {
                 .when_some(url, |v, url: String| {
                     v.cursor_pointer()
                         .text_color(accent)
-                        .child(glyph("phosphor-regular/arrow-square-out", 13., accent))
+                        .child(glyph("lucide/arrow-square-out", 13., accent))
                         .on_click(move |_, _, cx| cx.open_url(&url))
                 });
             info = info.child(
@@ -87,7 +87,7 @@ impl Workspace {
                     .child(field),
             );
         }
-        let tint = self.tint();
+        let hover = self.hover_fill();
         info = info.child(
             column()
                 .p_3()
@@ -112,7 +112,7 @@ impl Workspace {
                         .cursor_pointer()
                         .text_color(accent)
                         .child(self.tr("查看许可证"))
-                        .child(glyph("phosphor-regular/caret-right", 14., accent))
+                        .child(glyph("lucide/caret-right", 14., accent))
                         .on_click(cx.listener(|app, _, _, cx| {
                             app.about_detail = Some(AboutDetail::License);
                             cx.notify();
@@ -132,11 +132,11 @@ impl Workspace {
                     .p_1()
                     .gap_2()
                     .items_center()
-                    .rounded_lg()
+                    .rounded(px(10.))
                     .border_1()
                     .border_color(self.line())
                     .bg(self.well())
-                    .hover(move |v| v.bg(tint).border_color(accent))
+                    .hover(move |v| v.bg(hover).border_color(accent))
                     .cursor_pointer()
                     .child(img(code.image()).w_full().h(px(196.)).rounded_md())
                     .child(
@@ -158,7 +158,7 @@ impl Workspace {
             .p_4()
             .child(
                 row()
-                    .child(glyph("phosphor-regular/heart", 19., accent))
+                    .child(glyph("lucide/heart", 19., accent))
                     .child(
                         div()
                             .text_size(px(16.))
@@ -188,9 +188,12 @@ impl Workspace {
             app.about_detail = None;
             cx.notify();
         });
+        let hover = self.hover_fill();
         let card = self
             .block()
             .debug_selector(|| "about-overlay".into())
+            .bg(self.elevated())
+            .rounded(px(12.))
             .occlude()
             .p_4()
             .gap_3()
@@ -213,7 +216,8 @@ impl Workspace {
                             .rounded_md()
                             .cursor_pointer()
                             .bg(self.well())
-                            .child(glyph("phosphor-regular/x", 16., self.icon_ink()))
+                            .hover(move |v| v.bg(hover))
+                            .child(glyph("lucide/x", 16., self.icon_ink()))
                             .on_click(close),
                     ),
             )
@@ -258,7 +262,7 @@ impl Workspace {
                     .id("dismiss-about")
                     .absolute()
                     .inset_0()
-                    .bg(rgba(0x0e1b2c75))
+                    .bg(rgba(0x00000066))
                     .occlude()
                     .on_click(cx.listener(|app, _, _, cx| {
                         app.about_detail = None;

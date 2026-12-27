@@ -18,63 +18,63 @@ const ALL: &[Template] = &[
     Template {
         title: ["空白文稿", "Blank"],
         detail: ["基础结构", "Minimal setup"],
-        icon: "phosphor-regular/file",
+        icon: "lucide/file",
         latex: include_str!("../templates/blank.tex"),
         typst: Some(include_str!("../templates/blank.typ")),
     },
     Template {
         title: ["入门示例", "Example"],
         detail: ["湖泊观测与公式", "Lake observations"],
-        icon: "phosphor-regular/lightbulb",
+        icon: "lucide/lightbulb",
         latex: include_str!("../examples/paper.tex"),
         typst: Some(include_str!("../examples/paper.typ")),
     },
     Template {
         title: ["学术论文", "Article"],
         detail: ["摘要与公式引用", "Abstract and equations"],
-        icon: "phosphor-regular/article",
+        icon: "lucide/article",
         latex: include_str!("../templates/article.tex"),
         typst: Some(include_str!("../templates/article.typ")),
     },
     Template {
         title: ["实验报告", "Lab report"],
         detail: ["步骤与数据表格", "Methods and data"],
-        icon: "phosphor-regular/flask",
+        icon: "lucide/flask",
         latex: include_str!("../templates/report.tex"),
         typst: Some(include_str!("../templates/report.typ")),
     },
     Template {
         title: ["演示文稿", "Slides"],
         detail: ["16∶9 · 三页", "16∶9 · Three slides"],
-        icon: "phosphor-regular/presentation-chart",
+        icon: "lucide/presentation-chart",
         latex: include_str!("../templates/slides.tex"),
         typst: Some(include_str!("../templates/slides.typ")),
     },
     Template {
         title: ["个人简历", "Résumé"],
         detail: ["教育与项目经历", "Education and work"],
-        icon: "phosphor-regular/identification-card",
+        icon: "lucide/identification-card",
         latex: include_str!("../templates/cv.tex"),
         typst: Some(include_str!("../templates/cv.typ")),
     },
     Template {
         title: ["中文通用文稿", "Chinese article"],
         detail: ["小四号 · 首行缩进", "Indented paragraphs"],
-        icon: "phosphor-regular/translate",
+        icon: "lucide/translate",
         latex: include_str!("../templates/chinese.tex"),
         typst: None,
     },
     Template {
         title: ["中文学位论文", "Chinese thesis"],
         detail: ["封面与双语摘要", "Bilingual abstract"],
-        icon: "phosphor-regular/graduation-cap",
+        icon: "lucide/graduation-cap",
         latex: include_str!("../templates/thesis.tex"),
         typst: None,
     },
     Template {
         title: ["中文书籍", "Chinese book"],
         detail: ["A5 · 双面章节", "A5 · Two-sided"],
-        icon: "phosphor-regular/book-open",
+        icon: "lucide/book-open",
         latex: include_str!("../templates/book.tex"),
         typst: None,
     },
@@ -119,6 +119,7 @@ impl Workspace {
     pub fn new_document_menu(&self, menu: Div, cx: &Context<Self>) -> Div {
         let selection = self.nav.templates;
         let tint = self.tint();
+        let hover = self.hover_fill();
         let accent = self.settings.header_accent();
         let lang = self.settings.english as usize;
         let mut formats = column().w(px(176.)).flex_shrink_0().gap_1();
@@ -128,22 +129,25 @@ impl Workspace {
                 row()
                     .id(f.info().1)
                     .debug_selector(move || format!("new-{}", f.info().1).into())
-                    .rounded_md()
+                    .rounded(px(6.))
                     .px_2()
                     .h(px(38.))
                     .gap_2()
                     .cursor_pointer()
-                    .when(Some(f) == selection, |v| {
-                        v.bg(tint)
-                            .text_color(accent)
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .hover(move |v| v.bg(tint))
+                    .when_else(
+                        Some(f) == selection,
+                        |v| {
+                            v.bg(tint)
+                                .text_color(accent)
+                                .font_weight(FontWeight::SEMIBOLD)
+                        },
+                        |v| v.hover(move |v| v.bg(hover)),
+                    )
                     .child(f.badge())
                     .child(f.info().0)
                     .child(spacer())
                     .when(!markdown, |v| {
-                        v.child(glyph("phosphor-regular/caret-right", 14., self.muted_ink()))
+                        v.child(glyph("lucide/caret-right", 14., self.muted_ink()))
                     })
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.handle(
@@ -205,12 +209,12 @@ impl Workspace {
                         .justify_center()
                         .gap(px(3.))
                         .px_3()
-                        .rounded_lg()
+                        .rounded(px(10.))
                         .border_1()
                         .border_color(self.line())
                         .bg(self.well())
                         .cursor_pointer()
-                        .hover(move |v| v.bg(tint).border_color(accent))
+                        .hover(move |v| v.bg(hover).border_color(accent))
                         .child(glyph(t.icon, 20., accent))
                         .child(div().font_weight(FontWeight::SEMIBOLD).child(t.title[lang]))
                         .child(

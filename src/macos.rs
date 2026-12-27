@@ -88,6 +88,102 @@ pub fn menus(english: bool, cx: &App) {
                     cmd | Flags::Shift,
                     Box::new(SaveAs),
                 ),
+                MenuItem::Separator,
+                shortcut(
+                    label("导出 PDF…", "Export PDF…"),
+                    "e",
+                    cmd | Flags::Shift,
+                    Box::new(ExportPdf),
+                ),
+                MenuItem::action(
+                    label("系统阅读器打开 PDF", "Open PDF Externally"),
+                    OpenExternalPdfAction,
+                ),
+            ],
+        },
+        Menu {
+            name: label("编辑", "Edit").into(),
+            items: vec![
+                shortcut(
+                    label("命令面板…", "Command Palette…"),
+                    "k",
+                    cmd,
+                    Box::new(CommandPalette),
+                ),
+                MenuItem::Separator,
+                shortcut(
+                    label("项目搜索…", "Project Search…"),
+                    "f",
+                    cmd | Flags::Shift,
+                    Box::new(ProjectFind),
+                ),
+                shortcut(
+                    label("转到行…", "Go to Line…"),
+                    "l",
+                    cmd,
+                    Box::new(GoToLine),
+                ),
+                MenuItem::Separator,
+                shortcut(
+                    label("切换注释", "Toggle Comment"),
+                    "/",
+                    cmd,
+                    Box::new(ToggleComment),
+                ),
+            ],
+        },
+        Menu {
+            name: label("格式", "Format").into(),
+            items: vec![
+                shortcut(label("加粗", "Bold"), "b", cmd, Box::new(ToggleBold)),
+                shortcut(label("斜体", "Italic"), "i", cmd, Box::new(ToggleItalic)),
+                MenuItem::action(label("行内代码", "Inline Code"), ToggleCode),
+                MenuItem::Separator,
+                MenuItem::action(label("插入与表格…", "Insert & Table…"), InsertMenuAction),
+                MenuItem::action(label("插入图片…", "Insert Image…"), InsertImageAction),
+            ],
+        },
+        Menu {
+            name: label("视图", "View").into(),
+            items: vec![
+                MenuItem::action(label("切换侧栏", "Toggle Sidebar"), ToggleSidebarAction),
+                MenuItem::action(label("切换预览", "Toggle Preview"), TogglePreviewAction),
+                MenuItem::action(
+                    label("交换编辑与预览", "Swap Panes"),
+                    SwapPanesAction,
+                ),
+                MenuItem::action(label("专注写作 (F8)", "Focus Mode (F8)"), FocusWriting),
+                MenuItem::Separator,
+                shortcut(label("放大", "Zoom In"), "=", cmd, Box::new(ZoomIn)),
+                shortcut(label("缩小", "Zoom Out"), "-", cmd, Box::new(ZoomOut)),
+                shortcut(
+                    label("恢复 100%", "Actual Size"),
+                    "0",
+                    cmd,
+                    Box::new(ResetZoomAction),
+                ),
+                MenuItem::action(label("适配整页 / 宽度", "Fit Page / Width"), FitPageAction),
+                MenuItem::action(
+                    label("深色护眼纸张", "Paper Dimming (Dark)"),
+                    ToggleEyeCareAction,
+                ),
+            ],
+        },
+        Menu {
+            name: label("排版", "Typeset").into(),
+            items: vec![
+                shortcut(
+                    label("立即编译", "Build"),
+                    "\r",
+                    cmd,
+                    Box::new(Build),
+                ),
+                shortcut(
+                    label("定位到 PDF", "Reveal in PDF"),
+                    "j",
+                    cmd | Flags::Shift,
+                    Box::new(RevealPdf),
+                ),
             ],
         },
         Menu {
@@ -98,7 +194,7 @@ pub fn menus(english: bool, cx: &App) {
 
     let app = NSApplication::sharedApplication(mtm);
     let Some(bar) = app.mainMenu() else { return };
-    for index in 0..2 {
+    for index in 0..6 {
         let Some(menu) = bar.itemAtIndex(index).and_then(|i| i.submenu()) else {
             continue;
         };
@@ -109,7 +205,7 @@ pub fn menus(english: bool, cx: &App) {
             }
         }
     }
-    if let Some(menu) = bar.itemAtIndex(2).and_then(|i| i.submenu()) {
+    if let Some(menu) = bar.itemAtIndex(6).and_then(|i| i.submenu()) {
         for (title, action, key, modifiers) in [
             (
                 label("关闭窗口", "Close Window"),

@@ -32,6 +32,7 @@ pub struct Navigation {
     pub restore: Option<[bool; 3]>,
     pub resizing: bool,
     ratio: Option<f32>,
+    pub table_hover: (usize, usize),
 }
 impl Workspace {
     pub fn location(&self, cx: &App) -> Location {
@@ -162,23 +163,60 @@ impl Workspace {
         self.nav.templates = None;
         self.nav.engines = None;
         self.math_open = false;
+        self.insert_open = false;
+        self.stats_open = false;
+        self.palette = None;
+        self.tab_menu = None;
         self.focus_work_area(w, cx);
     }
     pub fn popup_open(&self) -> bool {
-        self.new_menu || self.math_open || self.nav.prompt.is_some() || self.nav.engines.is_some()
+        self.new_menu
+            || self.math_open
+            || self.insert_open
+            || self.stats_open
+            || self.palette.is_some()
+            || self.tab_menu.is_some()
+            || self.nav.prompt.is_some()
+            || self.nav.engines.is_some()
     }
     pub fn overlay(&self, chrome: header::Chrome, w: &Window, cx: &Context<Self>) -> Div {
+        let dark = self.style_settings().dark();
         let menu = column()
             .debug_selector(|| "toolbar-popup".into())
-            .rounded(px(11.))
+            .rounded(px(12.))
             .shadow_lg()
             .border_1()
-            .border_color(self.line())
-            .bg(self.surface())
+            .border_color(rgba(if dark { 0xffffff1f } else { 0x00000018 }))
+            .bg(self.elevated())
             .occlude()
             .absolute()
             .top(px(chrome.title_height(w) + header::HEIGHT + 3.));
-        let content = if let Some((page, field, _)) = &self.nav.prompt {
+        let content = if self.palette.is_some() {
+            let width = 520.;
+            menu.left(px(((content_width(w) - width) / 2.).max(8.)))
+                .top(px(chrome.title_height(w) + header::HEIGHT + 44.))
+                .w(px(width))
+                .child(self.palette_panel(cx))
+        } else if let Some(tab_menu) = self.tab_menu {
+            let left = f32::from(tab_menu.position.x - content_left(w))
+                .clamp(8., (content_width(w) - 196.).max(8.));
+            let top = f32::from(tab_menu.position.y).max(chrome.title_height(w) + header::HEIGHT);
+            menu.left(px(left))
+                .top(px(top))
+                .child(self.tab_context_menu(tab_menu, cx))
+        } else if self.stats_open {
+            let width = 248.;
+            let top = (f32::from(w.viewport_size().height) - 310.).max(chrome.title_height(w) + header::HEIGHT + 8.);
+            menu.left(px((content_width(w) - width - 12.).max(8.)))
+                .top(px(top))
+                .w(px(width))
+                .child(self.stats_popover(cx))
+        } else if self.insert_open {
+            let width = 340.;
+            menu.left(px(((content_width(w) - width) / 2.).max(8.)))
+                .w(px(width))
+                .child(self.insert_panel(cx))
+        } else if let Some((page, field, _)) = &self.nav.prompt {
             menu.left(px((content_width(w) - 332.) / 2.))
                 .w(px(332.))
                 .p_4()
@@ -282,25 +320,26 @@ impl Workspace {
     }
     fn divider_bar(&self, cx: &Context<Self>) -> impl IntoElement {
         let accent = self.settings.accent();
+        let line = self.line();
         let tip = self.tr("拖动调整宽度，双击恢复等分");
         row()
             .id("pane-grip")
             .debug_selector(|| "divider".into())
+            .group("pane-grip")
             .flex_shrink_0()
             .w(px(DIVIDER))
             .h_full()
             .justify_center()
             .cursor(CursorStyle::ResizeLeftRight)
-            .bg(self.well())
-            .hover(move |v| v.bg(Rgba { a: 0.32, ..accent }))
-            .when(self.nav.resizing, |v| v.bg(accent))
+            .bg(transparent_black())
+            .hover(move |v| v.bg(Rgba { a: 0.14, ..accent }))
+            .when(self.nav.resizing, |v| v.bg(Rgba { a: 0.24, ..accent }))
             .child(
                 div()
-                    .rounded_full()
-                    .w(px(2.))
-                    .h(px(34.))
-                    .bg(self.muted_ink())
-                    .opacity(0.55),
+                    .w(px(1.))
+                    .h_full()
+                    .bg(if self.nav.resizing { accent } else { line })
+                    .group_hover("pane-grip", move |v| v.w(px(2.)).bg(accent)),
             )
             .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
             .on_mouse_down(
@@ -446,6 +485,7 @@ fn engine_title(engine: &str) -> &str {
 impl Workspace {
     pub fn engine_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         let tint = self.tint();
+        let hover = self.hover_fill();
         let tip = format!(
             "{} · {}",
             self.tr("编译引擎"),
@@ -463,15 +503,15 @@ impl Workspace {
             .flex_shrink_0()
             .when(self.nav.engines.is_some(), |v| v.bg(tint))
             .cursor_pointer()
-            .hover(move |v| v.bg(tint))
+            .hover(move |v| v.bg(hover))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .child(header::glyph(
-                "phosphor-regular/package",
+                "lucide/package",
                 18.,
                 self.icon_ink(),
             ))
             .child(header::glyph(
-                "phosphor-regular/caret-down",
+                "lucide/caret-down",
                 13.,
                 self.icon_ink(),
             ))
@@ -481,6 +521,7 @@ impl Workspace {
     }
     pub fn engine_menu(&self, menu: Div, installed: &[&'static str], cx: &Context<Self>) -> Div {
         let tint = self.tint();
+        let hover = self.hover_fill();
         let mut menu = menu.p_2().gap_1().text_size(px(13.)).child(
             div()
                 .px_2()
@@ -495,16 +536,19 @@ impl Workspace {
                     .id(id)
                     .debug_selector(move || id.into())
                     .h(px(32.))
-                    .rounded_md()
+                    .rounded(px(6.))
                     .cursor_pointer()
                     .px_2()
-                    .when(engine == self.latex_engine, |v| v.bg(tint))
-                    .hover(move |v| v.bg(tint))
+                    .when_else(
+                        engine == self.latex_engine,
+                        |v| v.bg(tint),
+                        |v| v.hover(move |v| v.bg(hover)),
+                    )
                     .child(engine.map(engine_title).unwrap_or(self.tr("自动识别")))
                     .child(spacer())
                     .when(engine == self.latex_engine, |v| {
                         v.child(header::glyph(
-                            "phosphor-regular/check",
+                            "lucide/check",
                             15.,
                             self.settings.header_accent(),
                         ))

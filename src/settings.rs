@@ -33,15 +33,15 @@ fn system_monospace() -> Option<String> {
 }
 
 pub const THEMES: [(&str, u32); 9] = [
-    ("暖红", 0xdb5d6b),
-    ("橙", 0xdf843d),
-    ("黄", 0xbd8b00),
-    ("绿", 0x439c66),
-    ("极光青", 0x348e9b),
-    ("蓝", 0x4a7fc9),
-    ("紫", 0x706bdd),
-    ("堇紫", 0x9965c9),
-    ("墨", 0x22232c),
+    ("暖红", 0xe0485a),
+    ("橙", 0xd97316),
+    ("黄", 0xb58100),
+    ("绿", 0x248a4e),
+    ("极光青", 0x138494),
+    ("蓝", 0x0071e3),
+    ("紫", 0x5856d6),
+    ("堇紫", 0x9b4dca),
+    ("墨", 0x3a3a40),
 ];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -159,8 +159,8 @@ impl Settings {
     pub fn accent(&self) -> gpui::Rgba {
         rgb(if self.dark() {
             [
-                0xff8e97, 0xffad69, 0xe9c462, 0x74d6a3, 0x70cbd3, 0x8cb8ff, 0xafa8ff, 0xc9a1ff,
-                0xbac9dd,
+                0xff8794, 0xffa95e, 0xf2cb5b, 0x5cd68d, 0x5ccfd9, 0x6cb4ff, 0x9b95ff, 0xc794ff,
+                0xb5b9c4,
             ][self.theme]
         } else {
             THEMES[self.theme].1
@@ -182,16 +182,27 @@ impl Settings {
             t.mono_font_family = family.into();
         }
         if self.dark() {
-            t.colors.background = rgb(0x303947).into();
+            t.colors.background = rgb(0x1e1e20).into();
             let style = &mut std::sync::Arc::make_mut(&mut t.highlight_theme).style;
-            style.editor_background = Some(rgb(0x303947).into());
-            style.editor_foreground = Some(rgb(0xe9eff7).into());
-            style.editor_active_line = Some(rgb(0x374354).into());
-            t.colors.foreground = rgb(0xe9eff7).into();
-            t.colors.muted_foreground = rgb(0xb0bfd1).into();
-            t.colors.border = rgb(0x465265).into();
-            t.colors.popover = rgb(0x343e4d).into();
-            t.colors.input = rgb(0x546378).into();
+            style.editor_background = Some(rgb(0x1e1e20).into());
+            style.editor_foreground = Some(rgb(0xf2f2f7).into());
+            style.editor_active_line = Some(rgb(0x28282c).into());
+            t.colors.foreground = rgb(0xf2f2f7).into();
+            t.colors.muted_foreground = rgb(0x98989d).into();
+            t.colors.border = rgb(0x36363a).into();
+            t.colors.popover = rgb(0x2c2c30).into();
+            t.colors.input = rgb(0x3a3a3f).into();
+        } else {
+            t.colors.background = rgb(0xffffff).into();
+            let style = &mut std::sync::Arc::make_mut(&mut t.highlight_theme).style;
+            style.editor_background = Some(rgb(0xffffff).into());
+            style.editor_foreground = Some(rgb(0x1d1d1f).into());
+            style.editor_active_line = Some(rgb(0xf5f5f7).into());
+            t.colors.foreground = rgb(0x1d1d1f).into();
+            t.colors.muted_foreground = rgb(0x6e6e73).into();
+            t.colors.border = rgb(0xe2e2e7).into();
+            t.colors.popover = rgb(0xffffff).into();
+            t.colors.input = rgb(0xd8d8de).into();
         }
         t.colors.primary = self.accent().into();
         t.colors.caret = self.accent().into();

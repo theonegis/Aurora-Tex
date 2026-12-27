@@ -21,32 +21,38 @@ impl Workspace {
         active: bool,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let accent = self.style_settings().accent();
         let fill = self.style_settings().header_accent();
+        let hover = self.hover_fill();
+        let dark = self.style_settings().dark();
         row()
             .id(id)
             .px_2()
             .py_1()
             .rounded(px(7.))
             .border_1()
-            .border_color(self.line())
             .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
             .whitespace_nowrap()
-            .when(active, |b| {
-                b.px_4().bg(fill).border_color(fill).text_color(rgb(
-                    if self.style_settings().dark() {
-                        0x102e30
-                    } else {
-                        0xffffff
-                    },
-                ))
-            })
+            .when_else(
+                active,
+                |b| {
+                    b.px_3()
+                        .bg(fill)
+                        .border_color(fill)
+                        .text_color(rgb(if dark { 0x182534 } else { 0xffffff }))
+                },
+                |b| {
+                    b.bg(self.elevated())
+                        .border_color(self.line())
+                        .shadow_xs()
+                        .text_color(self.icon_ink())
+                },
+            )
             .hover(move |b| {
                 if active {
-                    b.bg(fill.blend(rgba(0xffffff10)))
+                    b.bg(fill.blend(rgba(0xffffff18)))
                 } else {
-                    b.bg(Rgba { a: 0.14, ..accent }).text_color(fill)
+                    b.bg(hover)
                 }
             })
             .child(self.tr(label))
@@ -54,9 +60,9 @@ impl Workspace {
     }
     pub(crate) fn line(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
-            0x465265
+            0x36363a
         } else {
-            0xd9e2e8
+            0xe2e2e7
         })
     }
     pub(crate) fn icon(
@@ -66,7 +72,6 @@ impl Workspace {
         cmd: Command,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let accent = self.style_settings().accent();
         let disabled = match cmd {
             Command::History(forward) => !self.can_navigate(forward),
             Command::Page(d) => {
@@ -86,7 +91,10 @@ impl Workspace {
                     }
             }
             Command::Export if self.format == Format::Markdown => self.exporting,
-            Command::Export => self.preview.is_none(),
+            Command::Export | Command::OpenExternalPdf => {
+                self.format != Format::Markdown && self.preview.is_none()
+            }
+            Command::FitPage => self.images.is_empty(),
             Command::Clean => {
                 self.path.is_none()
                     || self
@@ -119,6 +127,9 @@ impl Workspace {
         let active = match cmd {
             Command::Preferences => self.preferences,
             Command::Math => self.math_open,
+            Command::InsertMenu => self.insert_open,
+            Command::CommandPalette => self.palette.is_some(),
+            Command::ToggleEyeCare => self.eye_care,
             Command::Toggle(p) => self.panels[p as usize],
             Command::NewMenu => self.new_menu,
             Command::QuickSync => self.settings.linked_scroll,
@@ -130,8 +141,10 @@ impl Workspace {
         };
         let primary = matches!(cmd, Command::Build);
         let fill = self.style_settings().header_accent();
+        let hover = self.hover_fill();
+        let press = self.active_fill();
         let foreground = if primary && !disabled {
-            rgb(if self.settings.dark() {
+            rgb(if self.style_settings().dark() {
                 0x182534
             } else {
                 0xffffff
@@ -159,12 +172,10 @@ impl Workspace {
             .size(px(30.))
             .flex_shrink_0()
             .group(path)
-            .rounded(px(6.))
+            .rounded(px(7.))
             .justify_center()
             .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
-            .when(active, |b| {
-                b.bg(Rgba { a: 0.14, ..accent }).text_color(accent)
-            })
+            .when(active, |b| b.bg(self.tint()).text_color(fill))
             .when(primary && !disabled, |v| {
                 v.bg(fill)
                     .w(px(36.))
@@ -175,58 +186,52 @@ impl Workspace {
             })
             .when(!disabled && matches!(cmd, Command::Clean), |b| {
                 b.cursor_pointer()
-                    .hover(|v| v.bg(rgba(0xe5545324)))
-                    .active(|v| v.bg(rgba(0xe5545336)))
+                    .hover(|v| v.bg(rgba(0xff3b301f)))
+                    .active(|v| v.bg(rgba(0xff3b3033)))
                     .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
             })
             .when(
                 !disabled && !primary && !matches!(cmd, Command::Clean),
                 |b| {
                     b.cursor_pointer()
-                        .hover(move |b| b.bg(Rgba { a: 0.20, ..accent }).text_color(accent))
-                        .active(move |b| b.bg(Rgba { a: 0.28, ..accent }))
+                        .hover(move |b| b.bg(hover))
+                        .active(move |b| b.bg(press))
                         .on_click(cx.listener(move |s, _, w, cx| s.handle(cmd, w, cx)))
                 },
             )
             .child(
                 glyph(path, 17., foreground)
                     .when(disabled && !active, |v| v.opacity(0.4))
-                    .when(!disabled && !primary, |icon| {
-                        icon.group_hover(path, move |s| {
-                            s.text_color(if matches!(cmd, Command::Clean) {
-                                rgb(0xd45153)
-                            } else {
-                                fill
-                            })
-                        })
+                    .when(!disabled && !primary && matches!(cmd, Command::Clean), |icon| {
+                        icon.group_hover(path, |s| s.text_color(rgb(0xff3b30)))
                     }),
             )
     }
     pub fn build_state(&self) -> (&'static str, &'static str, Rgba) {
         if self.exporting {
             (
-                "phosphor-regular/circle-notch",
+                "lucide/circle-notch",
                 "正在导出 PDF…",
                 self.style_settings().accent(),
             )
         } else if self.format == Format::Markdown && self.issues.is_empty() {
-            ("phosphor-regular/check-circle", "实时排版", rgb(0x299863))
+            ("lucide/check-circle", "实时排版", rgb(0x299863))
         } else if self.busy {
             (
-                "phosphor-regular/circle-notch",
+                "lucide/circle-notch",
                 "编译中",
                 self.style_settings().accent(),
             )
         } else if self.timer.is_some() {
-            ("phosphor-regular/circle-notch", "等待编译", self.icon_ink())
+            ("lucide/circle-notch", "等待编译", self.icon_ink())
         } else if !self.issues.is_empty() && self.has_locations() {
-            ("phosphor-regular/warning-circle", "编译警告", rgb(0xcd8122))
+            ("lucide/warning-circle", "编译警告", rgb(0xcd8122))
         } else if !self.issues.is_empty() {
-            ("phosphor-regular/warning-circle", "编译失败", rgb(0xd45153))
+            ("lucide/warning-circle", "编译失败", rgb(0xd45153))
         } else if self.preview.is_some() {
-            ("phosphor-regular/check-circle", "编译成功", rgb(0x299863))
+            ("lucide/check-circle", "编译成功", rgb(0x299863))
         } else {
-            ("phosphor-regular/info", "待编译", self.icon_ink())
+            ("lucide/info", "待编译", self.icon_ink())
         }
     }
     fn build_indicator(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -265,7 +270,8 @@ impl Workspace {
     }
     pub(crate) fn math_panel(&self, cx: &Context<Self>) -> Div {
         let mut panel = column().p_4().gap_3();
-        let tint = self.tint();
+        let hover = self.hover_fill();
+        let press = self.active_fill();
         let ink = self.settings.header_accent();
         for (label, indices, cols) in [
             ("常用公式", 0..10, 5),
@@ -296,10 +302,12 @@ impl Workspace {
                             .justify_center()
                             .h(px(34.))
                             .bg(self.well())
-                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(self.line())
+                            .rounded(px(7.))
                             .cursor_pointer()
-                            .hover(move |v| v.bg(tint))
-                            .active(move |v| v.bg(Rgba { a: 0.24, ..tint }))
+                            .hover(move |v| v.bg(hover))
+                            .active(move |v| v.bg(press))
                             .tooltip(move |w, cx| {
                                 gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
                             })
@@ -331,18 +339,18 @@ impl Render for Workspace {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.style_settings();
         let (base, card, line, ink, muted) = if s.dark() {
-            (0x252d39, 0x303947, 0x465265, 0xe9eff7, 0xb0bfd1)
+            (0x1c1c1e, 0x1e1e20, 0x36363a, 0xf2f2f7, 0x98989d)
         } else {
-            (0xeff3f6, 0xffffff, 0xdce4eb, 0x213040, 0x617386)
+            (0xf5f5f7, 0xffffff, 0xe2e2e7, 0x1d1d1f, 0x6e6e73)
         };
         let chrome = Chrome::current(w);
         #[cfg(test)]
         let chrome = self.test_chrome.unwrap_or(chrome);
         let divider = || {
             div()
-                .h(px(16.))
+                .h(px(14.))
                 .w(px(1.))
-                .bg(rgba(if s.dark() { 0xffffff29 } else { 0x293e5528 }))
+                .bg(rgba(if s.dark() { 0xffffff1c } else { 0x00000018 }))
                 .flex_shrink_0()
         };
         let toolbar = self.toolbar(chrome, w, cx);
@@ -357,6 +365,7 @@ impl Render for Workspace {
             } else {
                 s.editor.clone().into()
             });
+        let focus_mode = self.nav.restore.is_some();
         let source = column()
             .debug_selector(|| "source-pane".into())
             .w(px(self.source_width(w)))
@@ -365,13 +374,30 @@ impl Render for Workspace {
             .bg(rgb(card))
             .child(self.name_bar(cx))
             .child(
-                div().flex().flex_1().min_h_0().py_2().pr_1().child(
-                    div()
-                        .w_full()
-                        .h_full()
-                        .debug_selector(|| "editor-body".into())
-                        .child(editor),
-                ),
+                div()
+                    .relative()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .py_2()
+                    .pr_1()
+                    .when(focus_mode, |v| v.justify_center())
+                    .child(
+                        div()
+                            .w_full()
+                            .h_full()
+                            .flex()
+                            .justify_center()
+                            .debug_selector(|| "editor-body".into())
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h_full()
+                                    .when(focus_mode, |v| v.max_w(px(820.)))
+                                    .child(editor),
+                            ),
+                    )
+                    .when_some(self.selection_format_bar(cx), |v, bar| v.child(bar)),
             );
         let controls = self.preview_controls(w, cx);
         let mut paper = div()
@@ -383,7 +409,7 @@ impl Render for Workspace {
             .overflow_scroll()
             .px_4()
             .pb_4()
-            .bg(rgb(if s.dark() { 0x222a36 } else { 0xe6ebf1 }));
+            .bg(rgb(if s.dark() { 0x161618 } else { 0xeaeaef }));
         let width = self.page_width(w);
         if self.format == Format::Markdown {
             paper = self.markdown_flow(paper, cx);
@@ -411,7 +437,10 @@ impl Render for Workspace {
                         .when(index == 0, |v| v.debug_selector(|| "page-box".into()))
                         .w(px(width))
                         .h(px(height))
-                        .shadow_md()
+                        .rounded(px(2.))
+                        .border_1()
+                        .border_color(rgba(if s.dark() { 0xffffff12 } else { 0x00000014 }))
+                        .shadow_lg()
                         .bg(rgb(0xffffff))
                         .child(
                             img(self.detail.image(self.preview.as_ref(), index, image))
@@ -420,6 +449,14 @@ impl Render for Workspace {
                                 .w(px(width))
                                 .h(px(height)),
                         )
+                        .when(self.eye_care && s.dark(), |v| {
+                            v.child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .bg(rgba(0x1f191248)),
+                            )
+                        })
                         .when_some(
                             self.linked
                                 .marker
@@ -450,7 +487,7 @@ impl Render for Workspace {
                     .gap_3()
                     .text_center()
                     .text_color(rgb(muted))
-                    .child(glyph("phosphor-regular/file-pdf", 36., rgb(muted)))
+                    .child(glyph("lucide/file-pdf", 36., rgb(muted)))
                     .child(div().text_sm().max_w(px(280.)).child(self.status_text()))
                     .when(
                         !self.busy
@@ -536,6 +573,57 @@ impl Render for Workspace {
                         cx.listener(|s, _: &SaveAs, w, cx| s.handle(Command::Save(true), w, cx)),
                     )
                     .on_action(cx.listener(|s, _: &Build, w, cx| s.handle(Command::Build, w, cx)))
+                    .on_action(cx.listener(|s, _: &CommandPalette, w, cx| {
+                        s.handle(Command::CommandPalette, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ToggleBold, w, cx| {
+                        s.handle(Command::FormatInline(writing::InlineFormat::Bold), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ToggleItalic, w, cx| {
+                        s.handle(Command::FormatInline(writing::InlineFormat::Italic), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ToggleCode, w, cx| {
+                        s.handle(Command::FormatInline(writing::InlineFormat::Code), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ToggleComment, w, cx| {
+                        s.handle(Command::FormatInline(writing::InlineFormat::Comment), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &InsertMenuAction, w, cx| {
+                        s.handle(Command::InsertMenu, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &InsertImageAction, w, cx| {
+                        s.handle(Command::InsertImage, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ExportPdf, w, cx| {
+                        s.handle(Command::Export, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &OpenExternalPdfAction, w, cx| {
+                        s.handle(Command::OpenExternalPdf, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ZoomIn, w, cx| {
+                        s.handle(Command::Zoom(10), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ZoomOut, w, cx| {
+                        s.handle(Command::Zoom(-10), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ResetZoomAction, w, cx| {
+                        s.handle(Command::ResetZoom, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ToggleSidebarAction, w, cx| {
+                        s.handle(Command::Toggle(Panel::Sidebar), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &TogglePreviewAction, w, cx| {
+                        s.handle(Command::Toggle(Panel::Preview), w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &SwapPanesAction, w, cx| {
+                        s.handle(Command::SwapPanes, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &FitPageAction, w, cx| {
+                        s.handle(Command::FitPage, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ToggleEyeCareAction, w, cx| {
+                        s.handle(Command::ToggleEyeCare, w, cx)
+                    }))
                 },
             )
             .on_action(
@@ -579,14 +667,14 @@ impl Render for Workspace {
                 |v| {
                     v.child(
                         row()
-                            .h(px(28.))
+                            .h(px(26.))
                             .flex_shrink_0()
                             .px_4()
-                            .text_size(px(12.))
+                            .text_size(px(11.5))
                             .text_color(rgb(muted))
                             .border_t_1()
                             .border_color(rgb(line))
-                            .bg(rgb(card))
+                            .bg(self.chrome_bar())
                             .child(self.tr("Esc 放弃未应用的更改"))
                             .child(
                                 div()
@@ -607,16 +695,17 @@ impl Render for Workspace {
                     )
                 },
                 |v| {
+                    let hover = self.hover_fill();
                     v.child(
                         row()
                             .px_3()
-                            .h(px(27.))
+                            .h(px(26.))
                             .gap_3()
-                            .bg(rgb(card))
+                            .bg(self.chrome_bar())
                             .border_t_1()
                             .border_color(rgb(line))
                             .text_color(rgb(muted))
-                            .text_size(px(12.))
+                            .text_size(px(11.5))
                             .flex_shrink_0()
                             .child(self.build_indicator(cx))
                             .child(divider())
@@ -627,22 +716,52 @@ impl Render for Workspace {
                             })
                             .child(div().flex_1().truncate().child(self.status_text()))
                             .child(
-                                div()
+                                row()
+                                    .id("status-format")
+                                    .h(px(20.))
+                                    .px_1()
+                                    .rounded(px(5.))
                                     .font_weight(FontWeight::MEDIUM)
+                                    .cursor_pointer()
+                                    .hover(move |v| v.bg(hover))
+                                    .on_click(cx.listener(|app, e: &ClickEvent, w, cx| {
+                                        match app.format {
+                                            Format::Markdown => {
+                                                app.handle(Command::Preferences, w, cx);
+                                                app.handle(
+                                                    Command::Category(
+                                                        preferences::Category::Markdown,
+                                                    ),
+                                                    w,
+                                                    cx,
+                                                );
+                                            }
+                                            Format::Latex => {
+                                                app.handle(Command::Engines(e.position().x), w, cx);
+                                            }
+                                            Format::Typst => {
+                                                app.handle(Command::Preferences, w, cx);
+                                                app.handle(
+                                                    Command::Category(
+                                                        preferences::Category::Typst,
+                                                    ),
+                                                    w,
+                                                    cx,
+                                                );
+                                            }
+                                        }
+                                    }))
                                     .child(self.format.info().0),
                             )
                             .child(divider())
                             .child(
                                 row()
                                     .id("position")
-                                    .h(px(22.))
+                                    .h(px(20.))
                                     .px_1()
                                     .rounded(px(5.))
                                     .cursor_pointer()
-                                    .hover({
-                                        let tint = self.tint();
-                                        move |v| v.bg(tint)
-                                    })
+                                    .hover(move |v| v.bg(hover))
                                     .on_click(cx.listener(|app, _, w, cx| {
                                         app.handle(Command::Prompt(false), w, cx)
                                     }))
@@ -658,11 +777,43 @@ impl Render for Workspace {
                                     }),
                             )
                             .child(divider())
-                            .child(format!(
-                                "{} {}   ·   UTF-8",
-                                self.editor.read(cx).value().chars().count(),
-                                self.tr("字符")
-                            )),
+                            .child(
+                                row()
+                                    .id("word-stats")
+                                    .h(px(20.))
+                                    .px_1()
+                                    .rounded(px(5.))
+                                    .cursor_pointer()
+                                    .hover(move |v| v.bg(hover))
+                                    .on_click(cx.listener(|app, _, w, cx| {
+                                        app.handle(Command::StatsPopover, w, cx)
+                                    }))
+                                    .child({
+                                        let editor = self.editor.read(cx);
+                                        let val = editor.value();
+                                        let total = val.chars().count();
+                                        let sel = editor.selected_byte_range();
+                                        if !sel.is_empty() {
+                                            if let Some(s) = val.get(sel) {
+                                                format!(
+                                                    "{} {}  ·  {} {}  ·  UTF-8",
+                                                    self.tr("已选"),
+                                                    s.chars().count(),
+                                                    total,
+                                                    self.tr("字符")
+                                                )
+                                            } else {
+                                                format!(
+                                                    "{} {}   ·   UTF-8",
+                                                    total,
+                                                    self.tr("字符")
+                                                )
+                                            }
+                                        } else {
+                                            format!("{} {}   ·   UTF-8", total, self.tr("字符"))
+                                        }
+                                    }),
+                            ),
                     )
                 },
             )

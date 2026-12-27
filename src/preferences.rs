@@ -20,12 +20,12 @@ pub enum Category {
 impl Category {
     fn info(self) -> (&'static str, &'static str) {
         match self {
-            Self::Appearance => ("外观", "phosphor-regular/palette"),
-            Self::Editor => ("编辑器", "phosphor-regular/text-aa"),
+            Self::Appearance => ("外观", "lucide/palette"),
+            Self::Editor => ("编辑器", "lucide/text-aa"),
             Self::Markdown => ("Markdown", "simple/markdown"),
             Self::Typst => ("Typst", "simple/typst"),
             Self::Latex => ("LaTeX", "simple/latex"),
-            Self::About => ("关于 AuroraTex", "phosphor-regular/info"),
+            Self::About => ("关于 AuroraTex", "lucide/info"),
         }
     }
 }
@@ -39,35 +39,70 @@ impl Workspace {
     }
     pub(crate) fn surface(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
-            0x303947
+            0x252528
+        } else {
+            0xffffff
+        })
+    }
+    pub(crate) fn elevated(&self) -> Rgba {
+        rgb(if self.style_settings().dark() {
+            0x2c2c30
         } else {
             0xffffff
         })
     }
     pub(crate) fn muted_ink(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
-            0xb4c1d2
+            0x98989d
         } else {
-            0x607086
+            0x6e6e73
         })
     }
     pub(crate) fn well(&self) -> Rgba {
         rgb(if self.style_settings().dark() {
-            0x252d39
+            0x1c1c1e
         } else {
-            0xf0f3f7
+            0xf2f2f5
+        })
+    }
+    pub(crate) fn chrome_bar(&self) -> Rgba {
+        rgb(if self.style_settings().dark() {
+            0x202023
+        } else {
+            0xf6f6f8
+        })
+    }
+    pub(crate) fn sidebar_bg(&self) -> Rgba {
+        rgb(if self.style_settings().dark() {
+            0x1e1e21
+        } else {
+            0xf5f5f7
+        })
+    }
+    pub(crate) fn hover_fill(&self) -> Rgba {
+        rgba(if self.style_settings().dark() {
+            0xffffff12
+        } else {
+            0x0000000b
+        })
+    }
+    pub(crate) fn active_fill(&self) -> Rgba {
+        rgba(if self.style_settings().dark() {
+            0xffffff1d
+        } else {
+            0x00000014
         })
     }
     pub(crate) fn tint(&self) -> Rgba {
         Rgba {
-            a: 0.13,
+            a: 0.14,
             ..self.style_settings().accent()
         }
     }
     fn block(&self) -> Div {
         column()
             .flex_shrink_0()
-            .rounded(px(12.))
+            .rounded(px(10.))
             .border_1()
             .border_color(self.line())
             .bg(self.surface())
@@ -85,7 +120,15 @@ impl Workspace {
             .child(content)
     }
     fn divider(&self) -> Div {
-        div().mx_4().h(px(1.)).bg(self.line()).flex_shrink_0()
+        div()
+            .mx_4()
+            .h(px(1.))
+            .bg(rgba(if self.style_settings().dark() {
+                0xffffff10
+            } else {
+                0x0000000e
+            }))
+            .flex_shrink_0()
     }
     fn field(&self, title: &'static str, hint: &'static str) -> Div {
         row().px_4().py_3().min_h(px(56.)).gap_4().child(
@@ -112,18 +155,18 @@ impl Workspace {
     ) -> Stateful<Div> {
         row()
             .id(id)
-            .w(px(38.))
-            .h(px(22.))
-            .p(px(3.))
+            .w(px(36.))
+            .h(px(20.))
+            .p(px(2.))
             .flex_shrink_0()
             .rounded_full()
             .cursor_pointer()
             .bg(if on {
                 self.draft.accent()
             } else if self.draft.dark() {
-                rgb(0x586579)
+                rgb(0x48484a)
             } else {
-                rgb(0xbac4cf)
+                rgb(0xd1d1d6)
             })
             .when(on, |v| v.justify_end())
             .child(
@@ -143,7 +186,7 @@ impl Workspace {
         plus: Command,
         cx: &Context<Self>,
     ) -> Div {
-        let tint = self.tint();
+        let hover = self.hover_fill();
         let key = |index: usize, icon, cmd| {
             row()
                 .id((id, index))
@@ -151,21 +194,21 @@ impl Workspace {
                 .rounded_md()
                 .justify_center()
                 .cursor_pointer()
-                .hover(move |v| v.bg(tint))
+                .hover(move |v| v.bg(hover))
                 .child(glyph(icon, 15., self.icon_ink()))
                 .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
         };
         self.joined(
             32.,
             [
-                key(0, "phosphor-regular/minus", minus),
+                key(0, "lucide/minus", minus),
                 row()
                     .id((id, 2usize))
                     .w(px(62.))
                     .justify_center()
                     .text_sm()
                     .child(value),
-                key(1, "phosphor-regular/plus", plus),
+                key(1, "lucide/plus", plus),
             ],
         )
     }
@@ -196,9 +239,9 @@ impl Workspace {
                 Appearance::System => &[false, true][..],
             } {
                 let (side, body, stroke) = if dark {
-                    (0x242c39, 0x354051, 0x69778b)
+                    (0x1e1e21, 0x28282c, 0x525258)
                 } else {
-                    (0xe4eaf2, 0xffffff, 0xcad3df)
+                    (0xf2f2f5, 0xffffff, 0xd1d1d6)
                 };
                 let mut palette = s.clone();
                 palette.appearance = if dark {
@@ -255,9 +298,9 @@ impl Workspace {
                                 .px_1()
                                 .gap(px(3.))
                                 .bg(palette.header_background(true))
-                                .child(div().size(px(4.)).rounded_full().bg(rgb(stroke)))
-                                .child(div().size(px(4.)).rounded_full().bg(rgb(stroke)))
-                                .child(div().size(px(4.)).rounded_full().bg(rgb(stroke)))
+                                .child(div().size(px(4.)).rounded_full().bg(rgb(0xff5f56)))
+                                .child(div().size(px(4.)).rounded_full().bg(rgb(0xffbd2e)))
+                                .child(div().size(px(4.)).rounded_full().bg(rgb(0x27c93f)))
                                 .child(spacer())
                                 .child(
                                     div()
@@ -292,7 +335,7 @@ impl Workspace {
                             .child(self.tr(title))
                             .child(spacer())
                             .when(selected, |v| {
-                                v.child(glyph("phosphor-regular/check-circle", 17., accent))
+                                v.child(glyph("lucide/check-circle", 17., accent))
                             }),
                     )
                     .on_click(cx.listener(move |app, _, w, cx| {
@@ -323,7 +366,7 @@ impl Workspace {
                             .bg(rgb(color))
                             .justify_center()
                             .when(selected, |v| {
-                                v.child(glyph("phosphor-regular/check", 14., rgb(0xffffff)))
+                                v.child(glyph("lucide/check", 14., rgb(0xffffff)))
                             }),
                     )
                     .on_click(
@@ -343,7 +386,7 @@ impl Workspace {
                         row()
                             .px_4()
                             .py_3()
-                            .child(glyph("phosphor-regular/globe", 18., self.muted_ink()))
+                            .child(glyph("lucide/globe", 18., self.muted_ink()))
                             .child(self.tr("界面语言"))
                             .child(spacer())
                             .child(self.segments(
@@ -383,9 +426,9 @@ impl Workspace {
             .px_3()
             .h(px(32.))
             .border_1()
-            .rounded(px(9.))
+            .rounded(px(8.))
             .border_color(if open { s.accent() } else { self.line() })
-            .bg(rgb(if s.dark() { 0x303947 } else { 0xffffff }))
+            .bg(self.elevated())
             .cursor_pointer()
             .on_click(cx.listener(move |app, _, w, cx| app.handle(Command::FontList(f), w, cx)))
             .child(div().flex_1().truncate().child(if font.is_empty() {
@@ -395,9 +438,9 @@ impl Workspace {
             }))
             .child(glyph(
                 if open {
-                    "phosphor-regular/caret-up"
+                    "lucide/caret-up"
                 } else {
-                    "phosphor-regular/caret-down"
+                    "lucide/caret-down"
                 },
                 16.,
                 self.icon_ink(),
@@ -434,11 +477,13 @@ impl Workspace {
                 .overflow_y_scroll()
                 // GPUI scrolls the list first, then bubbles the same wheel event to settings.
                 .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-                .bg(rgb(if s.dark() { 0x303947 } else { 0xffffff }))
+                .bg(self.elevated())
                 .border_1()
                 .border_color(self.line())
-                .rounded(px(9.))
+                .rounded(px(8.))
+                .shadow_md()
                 .p_1();
+            let hover = self.hover_fill();
             for (i, name) in self.fonts.iter().enumerate() {
                 let accent = s.accent();
                 list =
@@ -453,7 +498,7 @@ impl Workspace {
                             .when(font == name, |v| {
                                 v.text_color(accent).font_weight(FontWeight::BOLD)
                             })
-                            .hover(move |v| v.bg(Rgba { a: 0.12, ..accent }))
+                            .hover(move |v| v.bg(hover))
                             .child(if i == 0 {
                                 self.tr(default_label).to_owned()
                             } else {
@@ -523,7 +568,7 @@ impl Workspace {
         }
         controls = controls.child(
             self.field("Tab 空格数", "")
-                .child(glyph("phosphor-regular/text-indent", 18., self.muted_ink()))
+                .child(glyph("lucide/text-indent", 18., self.muted_ink()))
                 .child(self.stepper(
                     "spaces",
                     s.spaces.to_string(),
@@ -566,7 +611,7 @@ impl Workspace {
     fn path_field(&self, label: &'static str, path: &Path, cx: &Context<Self>) -> Div {
         let value = path.display().to_string();
         let tip = format!("{}   ·   {}", self.tr("复制路径"), value);
-        let tint = self.tint();
+        let hover = self.hover_fill();
         row()
             .gap_3()
             .child(
@@ -586,9 +631,9 @@ impl Workspace {
                     .bg(self.well())
                     .cursor_pointer()
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .hover(move |v| v.bg(tint))
+                    .hover(move |v| v.bg(hover))
                     .child(div().flex_1().truncate().text_sm().child(value.clone()))
-                    .child(glyph("phosphor-regular/copy", 15., self.muted_ink()))
+                    .child(glyph("lucide/copy", 15., self.muted_ink()))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
                         app.settings_notice = Some("路径已复制".into());
@@ -614,14 +659,14 @@ impl Workspace {
         for (system, icon, title, version, description) in [
             (
                 false,
-                "phosphor-regular/package",
+                "lucide/package",
                 "内置 Typst",
                 system_typst::bundled_version(),
                 "随 AuroraTex 安装，可离线排版。",
             ),
             (
                 true,
-                "phosphor-regular/monitor",
+                "lucide/monitor",
                 "系统 Typst",
                 self.typst_version.clone(),
                 if self.typst_version.is_empty() {
@@ -769,7 +814,7 @@ impl Workspace {
                         row()
                             .flex_wrap()
                             .child(glyph(
-                                "phosphor-regular/check-circle",
+                                "lucide/check-circle",
                                 19.,
                                 rgb(if s.dark() { 0x72d5ad } else { 0x208465 }),
                             ))
@@ -819,7 +864,7 @@ impl Workspace {
             .h_full()
             .p_4()
             .gap_1()
-            .bg(rgb(if s.dark() { 0x2b3441 } else { 0xf8fafc }))
+            .bg(self.sidebar_bg())
             .border_r_1()
             .border_color(self.line());
         for (i, cat) in [
@@ -851,18 +896,22 @@ impl Workspace {
             }
             let selected = self.category == cat;
             let tint = self.tint();
+            let hover = self.hover_fill();
             let accent = s.accent();
             nav = nav.child(
                 row()
                     .id(("settings-page", i))
                     .debug_selector(move || format!("nav-{i}").into())
-                    .h(px(39.))
+                    .h(px(34.))
                     .gap_3()
-                    .rounded(px(8.))
+                    .rounded(px(7.))
                     .px_3()
                     .cursor_pointer()
-                    .when(selected, |v| v.bg(tint).font_weight(FontWeight::SEMIBOLD))
-                    .hover(move |v| v.bg(tint))
+                    .when_else(
+                        selected,
+                        |v| v.bg(tint).font_weight(FontWeight::SEMIBOLD),
+                        |v| v.hover(move |v| v.bg(hover)),
+                    )
                     .child(glyph(
                         icon,
                         19.,
@@ -1107,14 +1156,15 @@ impl Workspace {
                                     .debug_selector(move || format!("md-style-{i}").into())
                                     .flex_1()
                                     .min_w_0()
-                                    .rounded(px(9.))
+                                    .rounded(px(10.))
                                     .border_1()
                                     .overflow_hidden()
                                     .bg(if selected {
-                                        self.tint()
+                                        self.elevated()
                                     } else {
                                         self.surface()
                                     })
+                                    .when(selected, |v| v.shadow_sm())
                                     .border_color(if selected { accent } else { self.line() })
                                     .cursor_pointer()
                                     .hover(move |v| v.border_color(accent))
@@ -1140,7 +1190,7 @@ impl Workspace {
                                             .child(spacer())
                                             .when(selected, |v| {
                                                 v.child(glyph(
-                                                    "phosphor-regular/check",
+                                                    "lucide/check",
                                                     16.,
                                                     accent,
                                                 ))

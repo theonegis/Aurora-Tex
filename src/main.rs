@@ -33,6 +33,7 @@ mod toolbar;
 mod typeset;
 mod view;
 mod workbench;
+mod writing;
 use engine::{Format, Output};
 use gpui::*;
 use gpui_component::{
@@ -62,7 +63,24 @@ actions!(
         GoToLine,
         ProjectFind,
         RevealPdf,
-        FocusWriting
+        FocusWriting,
+        CommandPalette,
+        ToggleBold,
+        ToggleItalic,
+        ToggleCode,
+        ToggleComment,
+        InsertMenuAction,
+        InsertImageAction,
+        ExportPdf,
+        OpenExternalPdfAction,
+        ZoomIn,
+        ZoomOut,
+        ResetZoomAction,
+        ToggleSidebarAction,
+        TogglePreviewAction,
+        SwapPanesAction,
+        FitPageAction,
+        ToggleEyeCareAction
     ]
 );
 
@@ -148,6 +166,24 @@ enum Command {
     ApplySettings,
     Appearance(settings::Appearance),
     Clean,
+    InsertMenu,
+    FormatInline(writing::InlineFormat),
+    InsertBlock(writing::BlockSnippet),
+    InsertTable(usize, usize),
+    InsertImage,
+    CommandPalette,
+    PaletteSubmit,
+    StatsPopover,
+    FitPage,
+    ToggleEyeCare,
+    OpenExternalPdf,
+    NewProjectFile,
+    RevealFile(usize),
+    CopyIssues,
+    TabContext(usize, Point<Pixels>),
+    CloseOtherDocs(usize),
+    CopyDocPath(usize),
+    RevealDoc(usize),
 }
 struct Workspace {
     active: Document,
@@ -162,6 +198,11 @@ struct Workspace {
     search: search::ProjectSearch,
     library: library::Library,
     math_open: bool,
+    insert_open: bool,
+    stats_open: bool,
+    eye_care: bool,
+    palette: Option<writing::PaletteState>,
+    tab_menu: Option<writing::TabMenu>,
     typst_path: Option<PathBuf>,
     typst_version: String,
     tab: Tab,
@@ -276,6 +317,11 @@ impl Workspace {
             typst_path,
             typst_version,
             math_open: false,
+            insert_open: false,
+            stats_open: false,
+            eye_care: false,
+            palette: None,
+            tab_menu: None,
             #[cfg(test)]
             test_chrome: None,
             header_press: None,
@@ -591,11 +637,19 @@ impl Workspace {
         let closing = match cmd {
             NewMenu => self.new_menu,
             Math => self.math_open,
+            InsertMenu => self.insert_open,
+            StatsPopover => self.stats_open,
+            CommandPalette => self.palette.is_some(),
             Engines(_) => self.nav.engines.is_some(),
             Prompt(page) => self.nav.prompt.as_ref().is_some_and(|p| p.0 == page),
             _ => false,
         };
-        if self.popup_open() && !matches!(cmd, SubmitJump | Templates(_) | Insert(_)) {
+        if self.popup_open()
+            && !matches!(
+                cmd,
+                SubmitJump | PaletteSubmit | Templates(_) | Insert(_)
+            )
+        {
             self.dismiss(w, cx);
         }
         if closing {
@@ -658,6 +712,95 @@ impl Workspace {
                 self.math_open = !self.math_open;
                 self.panels[1] = true;
                 self.preferences = false;
+            }
+            InsertMenu => {
+                self.insert_open = true;
+                self.panels[1] = true;
+                self.preferences = false;
+            }
+            FormatInline(kind) => self.apply_inline(kind, w, cx),
+            InsertBlock(kind) => {
+                let text = writing::block_snippet(self.format, kind).to_string();
+                self.insert_text_snippet(text, w, cx);
+            }
+            InsertTable(rows, cols) => {
+                let text = writing::table_snippet(self.format, rows, cols);
+                self.insert_text_snippet(text, w, cx);
+            }
+            InsertImage => self.insert_image_dialog(w, cx),
+            CommandPalette => {
+                self.preferences = false;
+                self.open_palette(w, cx);
+            }
+            PaletteSubmit => self.submit_palette(w, cx),
+            StatsPopover => {
+                self.preferences = false;
+                self.stats_open = true;
+            }
+            FitPage => self.fit_page_zoom(w),
+            ToggleEyeCare => self.eye_care = !self.eye_care,
+            OpenExternalPdf => self.open_external_pdf(cx)?,
+            NewProjectFile => self.create_project_file(w, cx)?,
+            RevealFile(i) => {
+                if let Some(p) = self.project.files.get(i) {
+                    writing::reveal_in_file_manager(p)?;
+                }
+            }
+            CopyIssues => {
+                let summary = self
+                    .issues
+                    .iter()
+                    .map(|it| {
+                        let file = it
+                            .path
+                            .as_deref()
+                            .and_then(Path::file_name)
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("current");
+                        let line = it
+                            .line
+                            .map(|n| format!(":{}", n + 1))
+                            .unwrap_or_default();
+                        format!("[{file}{line}] {} — {}", it.summary, it.detail)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                cx.write_to_clipboard(ClipboardItem::new_string(summary));
+                self.status = "已复制问题日志".into();
+            }
+            TabContext(id, position) => {
+                self.select_doc(id, w, cx);
+                self.tab_menu = Some(writing::TabMenu { doc_id: id, position });
+            }
+            CloseOtherDocs(keep_id) => {
+                let ids: Vec<usize> = self
+                    .documents()
+                    .map(|d| d.id)
+                    .filter(|&id| id != keep_id)
+                    .collect();
+                for id in ids {
+                    self.close_doc(id, w, cx);
+                }
+            }
+            CopyDocPath(id) => {
+                let text = self
+                    .documents()
+                    .find(|d| d.id == id)
+                    .and_then(|d| d.path.as_ref())
+                    .map(|p| p.display().to_string());
+                if let Some(text) = text {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    self.status = "路径已复制".into();
+                }
+            }
+            RevealDoc(id) => {
+                if let Some(path) = self
+                    .documents()
+                    .find(|d| d.id == id)
+                    .and_then(|d| d.path.as_ref())
+                {
+                    writing::reveal_in_file_manager(path)?;
+                }
             }
             Insert(i) => {
                 let editor = self.editor.read(cx);
@@ -1091,6 +1234,15 @@ fn bind_workspace_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(&format!("{modifier}-shift-f"), ProjectFind, None),
         KeyBinding::new(&format!("{modifier}-shift-j"), RevealPdf, None),
+        KeyBinding::new(&format!("{modifier}-k"), CommandPalette, None),
+        KeyBinding::new(&format!("{modifier}-shift-p"), CommandPalette, None),
+        KeyBinding::new(&format!("{modifier}-b"), ToggleBold, None),
+        KeyBinding::new(&format!("{modifier}-i"), ToggleItalic, None),
+        KeyBinding::new(&format!("{modifier}-/"), ToggleComment, None),
+        KeyBinding::new(&format!("{modifier}-shift-e"), ExportPdf, None),
+        KeyBinding::new(&format!("{modifier}-="), ZoomIn, None),
+        KeyBinding::new(&format!("{modifier}--"), ZoomOut, None),
+        KeyBinding::new(&format!("{modifier}-0"), ResetZoomAction, None),
         KeyBinding::new("f8", FocusWriting, None),
         KeyBinding::new(&format!("{modifier}-l"), GoToLine, None),
         KeyBinding::new("ctrl-tab", NextDocument, None),
@@ -1116,6 +1268,8 @@ fn main() {
                 }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(WindowDecorations::Client),
+                #[cfg(target_os = "macos")]
+                window_background: WindowBackgroundAppearance::Blurred,
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
@@ -1232,7 +1386,7 @@ mod tests {
         assert!(pane.contains(&first.center()));
         assert!(cx.debug_bounds("page-box").is_none());
         assert!(cx.debug_bounds("page-number").is_none());
-        assert!(cx.debug_bounds("icon-phosphor-regular/play").is_none());
+        assert!(cx.debug_bounds("icon-lucide/play").is_none());
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
                 assert!(app.images.is_empty() && app.preview.is_none() && !app.busy);

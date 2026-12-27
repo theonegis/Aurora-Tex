@@ -2228,6 +2228,12 @@ impl InputState {
         self.ime_marked_range.is_some()
     }
 
+    pub fn selected_byte_range(&self) -> Range<usize> {
+        let start = self.selected_range.start.min(self.selected_range.end);
+        let end = self.selected_range.start.max(self.selected_range.end);
+        start..end
+    }
+
     pub fn select_bytes(
         &mut self,
         range: Range<usize>,
