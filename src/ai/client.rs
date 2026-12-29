@@ -1,6 +1,7 @@
 //! The provider only receives the excerpt. It cannot choose offsets, files or tools.
+use super::Config;
 use reqwest::{redirect, Client, Url};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -10,33 +11,6 @@ pub const OPENAI: &str = "https://api.openai.com/v1";
 pub const MISSING_KEY: &str = "请在 AI 设置中填写此地址的 API Key。";
 const INVALID_URL: &str = "请输入 HTTPS 服务地址或本机 HTTP 地址，不含密钥、参数或片段。";
 const BAD_REPLY: &str = "未收到有效改稿，请检查模型和服务地址。";
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(default)]
-pub struct Config {
-    pub enabled: bool,
-    pub base_url: String,
-    pub model: String,
-    // Only endpoint IDs go in preferences. Secrets live in the platform keychain.
-    pub keyed_urls: std::collections::BTreeSet<String>,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            base_url: OLLAMA.into(),
-            model: String::new(),
-            keyed_urls: Default::default(),
-        }
-    }
-}
-
-impl Config {
-    pub fn has_key_for(&self, base: &str) -> bool {
-        endpoint(base).is_ok_and(|url| self.keyed_urls.contains(url.as_str()))
-    }
-}
 
 pub fn local(url: &Url) -> bool {
     matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
@@ -198,6 +172,7 @@ pub async fn request(
     if !config.enabled {
         return Err("AI 写作已关闭。");
     }
+    let config = config.current();
     let url = endpoint(&config.base_url)?;
     if (config.keyed_urls.contains(url.as_str()) || !local(&url)) && key.is_none_or(str::is_empty) {
         return Err(MISSING_KEY);

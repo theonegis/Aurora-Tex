@@ -175,7 +175,7 @@ fn endpoint_changes_never_reuse_typed_keys(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|w, cx| {
         view.update(cx, |app, cx| {
-            app.ai_form
+            app.ai_fields()
                 .key
                 .update(cx, |e, cx| e.set_value("fake-secret", w, cx));
             app.read_ai_settings(cx).unwrap();
@@ -183,7 +183,7 @@ fn endpoint_changes_never_reuse_typed_keys(cx: &mut TestAppContext) {
                 .unwrap()
                 .contains("fake-secret"));
             app.settings.ai = app.draft.ai.clone();
-            app.ai_form
+            app.ai_fields()
                 .url
                 .update(cx, |e, cx| e.set_value("https://other.example/v1", w, cx));
         })
@@ -191,9 +191,13 @@ fn endpoint_changes_never_reuse_typed_keys(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|w, cx| {
         view.update(cx, |app, cx| {
-            assert!(app.ai_form.key.read(cx).value().is_empty());
+            assert!(app.ai_fields().key.read(cx).value().is_empty());
             app.read_ai_settings(cx).unwrap();
-            assert!(!app.draft.ai.has_key_for(&app.draft.ai.base_url));
+            assert!(!app
+                .draft
+                .ai
+                .current()
+                .has_key_for(&app.draft.ai.current().base_url));
             app.settings.ai = app.draft.ai.clone();
             app.handle(Command::Ai(Action::Preset(super::client::OPENAI)), w, cx);
         });
@@ -203,7 +207,10 @@ fn endpoint_changes_never_reuse_typed_keys(cx: &mut TestAppContext) {
         view.update(cx, |app, cx| {
             app.read_ai_settings(cx).unwrap();
             assert!(
-                app.draft.ai.has_key_for(&app.draft.ai.base_url),
+                app.draft
+                    .ai
+                    .current()
+                    .has_key_for(&app.draft.ai.current().base_url),
                 "switching back must allow using and removing that provider's key"
             );
         });
@@ -227,7 +234,7 @@ fn selection_action_keeps_panel_open_without_expanding_scope(cx: &mut TestAppCon
             app.load(None, Format::Markdown, "不应上传全文".into(), w, cx);
             app.handle(Command::Ai(Action::Open), w, cx);
             assert!(!app.assistant.prompt.read(cx).value().is_empty());
-            app.settings.ai.model = "demo".into();
+            app.settings.ai.profiles[0].model = "demo".into();
             app.handle(Command::Ai(Action::Open), w, cx);
             assert!(app.assistant.open);
             assert!(app.request_ai(true, cx).is_err());
@@ -326,8 +333,11 @@ pub(super) fn model_server() -> (
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let config = Config {
         enabled: true,
-        base_url: format!("http://{}/v1", server.local_addr().unwrap()),
-        model: "local-model".into(),
+        profiles: vec![super::profiles::Profile {
+            base_url: format!("http://{}/v1", server.local_addr().unwrap()),
+            model: "local-model".into(),
+            ..Default::default()
+        }],
         ..Default::default()
     };
     let serve = std::thread::spawn(move || {
@@ -485,7 +495,11 @@ fn ai_is_opt_in_even_for_existing_providers(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         let app = view.read(cx);
         assert!(app.ai_form.catalog.result.is_none());
-        assert!(app.settings.ai.has_key_for(&app.settings.ai.base_url));
+        assert!(app
+            .settings
+            .ai
+            .current()
+            .has_key_for(&app.settings.ai.current().base_url));
     });
 }
 
@@ -506,8 +520,10 @@ fn disabling_ai_cancels_pending_work_across_tabs(cx: &mut TestAppContext) {
                 app.load(None, Format::Markdown, text.into(), w, cx);
                 app.handle(Command::Ai(Action::Open), w, cx);
                 assert!(app.assistant.open);
-                app.assistant.pending =
-                    Some(cx.background_executor().spawn(std::future::pending()));
+                app.assistant.pending = Some(super::Pending {
+                    profile: app.settings.ai.current().clone(),
+                    _task: cx.background_executor().spawn(std::future::pending()),
+                });
             }
             assert_eq!(app.others.len(), 1);
             app.handle(Command::Ai(Action::Configure), w, cx);
@@ -515,7 +531,7 @@ fn disabling_ai_cancels_pending_work_across_tabs(cx: &mut TestAppContext) {
             for doc in app.active.iter().chain(&app.others) {
                 assert!(doc.assistant.pending.is_none());
             }
-            assert!(app.read_ai_settings(cx).unwrap().is_none());
+            assert!(app.read_ai_settings(cx).unwrap().is_empty());
             app.install_draft(w, cx);
             app.handle(Command::Preferences, w, cx);
             assert!(!app.preferences && !app.settings.ai.enabled);
@@ -534,6 +550,7 @@ fn automatic_and_manual_model_selection(cx: &mut TestAppContext) {
     let (base, server) = catalog_server(vec![
         (200, r#"{"data":[{"id":"local-a"},{"id":"local-b"}]}"#),
         (200, r#"{"data":[{"id":"authenticated"}]}"#),
+        (200, r#"{"data":[{"id":"restored"}]}"#),
     ]);
     cx.update(gpui_component::init);
     let mut view = None;
@@ -541,8 +558,11 @@ fn automatic_and_manual_model_selection(cx: &mut TestAppContext) {
         let app = cx.new(|cx| {
             let mut app = Workspace::new(w, cx);
             app.settings.ai = super::Config {
-                base_url: base,
-                model: "custom".into(),
+                profiles: vec![super::profiles::Profile {
+                    base_url: base,
+                    model: "custom".into(),
+                    ..Default::default()
+                }],
                 ..Default::default()
             };
             app
@@ -583,7 +603,7 @@ fn automatic_and_manual_model_selection(cx: &mut TestAppContext) {
     assert_eq!(wait(cx), ["local-a", "local-b"]);
     cx.update(|_, cx| {
         let app = view.read(cx);
-        assert_eq!(app.ai_form.model.read(cx).value().as_str(), "custom");
+        assert_eq!(app.ai_fields().model.read(cx).value().as_str(), "custom");
         assert!(!app.settings.ai.enabled);
     });
     click("ai-models", cx);
@@ -592,8 +612,8 @@ fn automatic_and_manual_model_selection(cx: &mut TestAppContext) {
     click("ai-model-1", cx);
     cx.update(|w, cx| {
         view.update(cx, |app, cx| {
-            assert_eq!(app.ai_form.model.read(cx).value().as_str(), "local-b");
-            app.ai_form
+            assert_eq!(app.ai_fields().model.read(cx).value().as_str(), "local-b");
+            app.ai_fields()
                 .key
                 .update(cx, |e, cx| e.set_value("draft-key", w, cx));
         })
@@ -601,20 +621,36 @@ fn automatic_and_manual_model_selection(cx: &mut TestAppContext) {
     cx.run_until_parked();
     click("ai-test", cx);
     assert_eq!(wait(cx), ["authenticated"]);
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            app.handle(Command::Ai(Action::AddProfile), w, cx);
+            assert!(app.ai_form.catalog.result.is_none());
+            assert!(app.ai_fields().model.read(cx).value().is_empty());
+            app.handle(Command::Ai(Action::SelectProfile(0)), w, cx);
+            assert!(app.ai_form.catalog.result.is_none());
+            assert_eq!(app.ai_fields().model.read(cx).value().as_str(), "local-b");
+        })
+    });
+    cx.run_until_parked();
+    cx.cx
+        .background_executor
+        .advance_clock(Duration::from_millis(700));
+    assert_eq!(wait(cx), ["restored"]);
     let headers = server.join().unwrap();
+    assert!(headers[2].contains("authorization: Bearer draft-key"));
     assert!(!headers[0].contains("authorization:"));
     assert!(headers[1].contains("authorization: Bearer draft-key"));
     cx.update(|w, cx| {
         view.update(cx, |app, cx| {
-            assert_eq!(app.settings.ai.model, "custom");
+            assert_eq!(app.settings.ai.current().model, "custom");
             app.handle(Command::Ai(Action::Preset(super::OPENAI)), w, cx);
         })
     });
     cx.run_until_parked();
     cx.update(|_, cx| {
-        let form = &view.read(cx).ai_form;
-        assert!(form.key.read(cx).value().is_empty());
-        assert!(form.catalog.result.is_none());
+        let app = view.read(cx);
+        assert!(app.ai_fields().key.read(cx).value().is_empty());
+        assert!(app.ai_form.catalog.result.is_none());
     });
     click("ai-enable", cx);
     cx.cx
@@ -625,8 +661,265 @@ fn automatic_and_manual_model_selection(cx: &mut TestAppContext) {
         view.update(cx, |app, cx| {
             assert!(!app.ai_settings_visible());
             assert!(app.ai_form.catalog.result.is_none());
-            assert!(app.read_ai_settings(cx).unwrap().is_none());
+            assert!(app.read_ai_settings(cx).unwrap().is_empty());
             assert_eq!(app.draft.ai, app.settings.ai);
         })
+    });
+}
+
+#[test]
+fn legacy_profiles_retain_their_keychain_service_and_model() {
+    let legacy = r#"{"enabled":true,"base_url":"https://example.org/v1","model":"old","keyed_urls":["https://example.org/v1/chat/completions"]}"#;
+    let config: super::Config = serde_json::from_str(legacy).unwrap();
+    assert!(config.enabled);
+    let p = config.current();
+    assert_eq!(p.model, "old");
+    assert!(p.has_key_for(&p.base_url));
+    let url = "https://example.org/v1/chat/completions";
+    assert_eq!(p.service(url), format!("AuroraTex AI {url}"));
+    let mut data = serde_json::to_value(&config).unwrap();
+    assert_eq!(
+        serde_json::from_value::<super::Config>(data.clone()).unwrap(),
+        config
+    );
+    // Even a manually duplicated entry must not reuse an account.
+    data["profiles"] = serde_json::json!([p, p]);
+    data["active"] = serde_json::json!(100);
+    let restored: super::Config = serde_json::from_value(data).unwrap();
+    assert_ne!(restored.current().service(url), p.service(url));
+    assert!(!restored.current().has_key_for(&p.base_url));
+}
+
+#[gpui::test]
+fn profiles_share_an_endpoint_without_sharing_keys_or_models(cx: &mut TestAppContext) {
+    use crate::settings::Settings;
+    use std::time::{Duration, Instant};
+    let (config, server) = model_server();
+    let base = config.current().base_url.clone();
+    cx.update(gpui_component::init);
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|w, cx| {
+        let app = cx.new(|cx| {
+            let mut app = Workspace::new(w, cx);
+            app.settings.ai = config;
+            app.load(None, Format::Markdown, "原文".into(), w, cx);
+            app
+        });
+        view = Some(app.clone());
+        Root::new(app, w, cx)
+    });
+    let view = view.unwrap();
+    let click = |id: &'static str, cx: &mut gpui::VisualTestContext| {
+        let bounds = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("missing {id}"));
+        cx.simulate_click(bounds.center(), Default::default());
+        cx.run_until_parked();
+    };
+    cx.simulate_resize(size(px(1060.), px(800.)));
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            app.handle(Command::Ai(Action::Configure), w, cx);
+            let fields = app.ai_fields();
+            fields.name.update(cx, |e, cx| e.set_value("账号 A", w, cx));
+            fields
+                .key
+                .update(cx, |e, cx| e.set_value("secret-A", w, cx));
+        });
+    });
+    cx.run_until_parked();
+    click("ai-add", cx);
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            assert_eq!(app.draft.ai.active, 1);
+            let fields = app.ai_fields();
+            assert!(fields.key.read(cx).value().is_empty());
+            assert!(fields.model.read(cx).value().is_empty());
+            fields.url.update(cx, |e, cx| e.set_value(base, w, cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            let fields = app.ai_fields();
+            fields.name.update(cx, |e, cx| e.set_value("账号 B", w, cx));
+            fields
+                .model
+                .update(cx, |e, cx| e.set_value("model-B", w, cx));
+            fields
+                .key
+                .update(cx, |e, cx| e.set_value("secret-B", w, cx));
+        });
+    });
+    cx.run_until_parked();
+    click("ai-profile-0", cx);
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            assert_eq!(app.ai_fields().key.read(cx).value().as_str(), "secret-A");
+            assert_eq!(app.settings.ai.profiles.len(), 1);
+            app.handle(Command::ApplySettings, w, cx);
+            assert!(app.ai_fields().key.read(cx).value().is_empty());
+            let config = Settings::load().ai;
+            assert_eq!(config, app.settings.ai);
+            assert!(!serde_json::to_string(&config).unwrap().contains("secret-"));
+            assert_eq!(config.profiles.len(), 2);
+            assert_eq!(config.current().model, "local-model");
+            for (p, key) in config.profiles.iter().zip(["secret-A", "secret-B"]) {
+                let task = app.ai_form.credentials(p, cx).unwrap();
+                assert_eq!(
+                    futures_lite::future::block_on(task).unwrap().as_deref(),
+                    Some(key)
+                );
+            }
+            app.handle(Command::Preferences, w, cx);
+            app.handle(Command::Ai(Action::Open), w, cx);
+        });
+    });
+    cx.run_until_parked();
+    click("ai-profile-1", cx);
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            assert_eq!(Settings::load().ai.current().name, "账号 B");
+            assert!(app.assistant.pending.is_none());
+            app.handle(Command::Ai(Action::Request(false)), w, cx);
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(6);
+    loop {
+        cx.run_until_parked();
+        if cx.update(|_, cx| view.read(cx).assistant.pending.is_none()) {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let (headers, body) = server.join().unwrap();
+    assert!(headers.contains("authorization: Bearer secret-B"));
+    assert!(!headers.contains("secret-A"));
+    assert_eq!(body["model"], "model-B");
+
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            app.handle(Command::Ai(Action::Configure), w, cx);
+        });
+    });
+    cx.run_until_parked();
+    click("ai-delete", cx);
+    click("ai-confirm-delete", cx);
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            assert_eq!(app.draft.ai.profiles.len(), 1);
+            assert_eq!(Settings::load().ai.profiles.len(), 2);
+            let edits = app.read_ai_settings(cx).unwrap();
+            let old = app.settings.ai.current();
+            let endpoint = super::client::endpoint(&old.base_url).unwrap();
+            assert!(matches!(&edits[..], [super::form::KeyEdit::Delete(id)] if id == &old.service(endpoint.as_str())));
+            app.handle(Command::ApplySettings, w, cx);
+            let saved = Settings::load().ai;
+            assert_eq!(saved.profiles.len(), 1);
+            assert_eq!(saved.current().name, "账号 A");
+            let task = app.ai_form.credentials(saved.current(), cx).unwrap();
+            assert_eq!(futures_lite::future::block_on(task).unwrap().as_deref(), Some("secret-A"));
+        });
+    });
+}
+
+#[gpui::test]
+fn invalid_inactive_profile_blocks_apply_and_cancel_discards_edits(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|w, cx| {
+        let app = cx.new(|cx| Workspace::new(w, cx));
+        view = Some(app.clone());
+        Root::new(app, w, cx)
+    });
+    let view = view.unwrap();
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            let initial = app.settings.ai.clone();
+            app.handle(Command::Ai(Action::Configure), w, cx);
+            app.handle(Command::Ai(Action::Enable), w, cx);
+            app.handle(Command::Ai(Action::AddProfile), w, cx);
+            app.ai_fields()
+                .url
+                .update(cx, |e, cx| e.set_value("http://bad.example", w, cx));
+            app.handle(Command::Ai(Action::SelectProfile(0)), w, cx);
+            app.handle(Command::ApplySettings, w, cx);
+            assert_eq!(app.draft.ai.active, 1);
+            assert_eq!(app.settings.ai, initial);
+            app.handle(Command::Preferences, w, cx);
+            assert!(app.ai_form.entries.is_empty());
+            app.handle(Command::Ai(Action::Configure), w, cx);
+            assert_eq!(app.draft.ai, initial);
+            assert!(!app.ai_settings_visible());
+        });
+    });
+}
+
+#[gpui::test]
+fn local_and_remote_profiles_survive_disabling_and_reloading(cx: &mut TestAppContext) {
+    use crate::settings::Settings;
+    cx.update(gpui_component::init);
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|w, cx| {
+        let app = cx.new(|cx| Workspace::new(w, cx));
+        view = Some(app.clone());
+        Root::new(app, w, cx)
+    });
+    let view = view.unwrap();
+    let providers = [
+        (super::OLLAMA, "local", ""),
+        ("https://first.invalid/v1", "first-chat", "token-one"),
+        ("https://second.invalid/api/v1", "second-chat", "token-two"),
+    ];
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            app.handle(Command::Ai(Action::Configure), w, cx);
+            app.handle(Command::Ai(Action::Enable), w, cx);
+        });
+    });
+    for (i, (url, model, key)) in providers.iter().copied().enumerate() {
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                if i > 0 {
+                    app.handle(Command::Ai(Action::AddProfile), w, cx);
+                }
+                app.handle(Command::Ai(Action::Preset(url)), w, cx);
+            });
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                let fields = app.ai_fields();
+                fields.model.update(cx, |e, cx| e.set_value(model, w, cx));
+                fields.key.update(cx, |e, cx| e.set_value(key, w, cx));
+            });
+        });
+    }
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            app.handle(Command::ApplySettings, w, cx);
+            for i in [1, 0, 2, 0, 1] {
+                app.handle(Command::Ai(Action::SelectProfile(i)), w, cx);
+                let profile = app.draft.ai.current();
+                let (url, model, key) = providers[i];
+                assert_eq!(profile.base_url, url);
+                assert_eq!(app.ai_fields().model.read(cx).value().as_str(), model);
+                let credentials = app.ai_form.credentials(profile, cx).unwrap();
+                let secret = futures_lite::future::block_on(credentials).unwrap();
+                assert_eq!(secret.as_deref(), (!key.is_empty()).then_some(key));
+            }
+            app.handle(Command::ApplySettings, w, cx);
+            app.handle(Command::Ai(Action::Enable), w, cx);
+            app.handle(Command::ApplySettings, w, cx);
+            let reloaded = Settings::load().ai;
+            assert!(!reloaded.enabled);
+            assert_eq!(reloaded.profiles.len(), 3);
+            assert_eq!(reloaded.current().model, "first-chat");
+            assert!(!serde_json::to_string(&reloaded).unwrap().contains("token-"));
+            for (i, p) in reloaded.profiles.iter().enumerate() {
+                assert_eq!(p.has_key_for(&p.base_url), i != 0);
+            }
+        });
     });
 }

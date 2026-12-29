@@ -338,7 +338,7 @@ impl Workspace {
             panels: [true, true, true],
             rename: None,
             draft: settings.clone(),
-            ai_form: ai::Form::new(&settings.ai, window, cx),
+            ai_form: ai::Form::new(window, cx),
             settings,
             fonts,
             font_list: None,
@@ -692,7 +692,7 @@ impl Workspace {
             self.remember(previous, cx);
         }
         if was_open && !self.preferences {
-            self.ai_form.clear_key(w, cx);
+            self.ai_form.entries.clear();
             self.settings.apply(cx);
         }
         if was_ai != self.ai_settings_visible() {
@@ -1072,10 +1072,10 @@ impl Workspace {
                     anyhow::bail!("请输入 1 到 3600 秒");
                 };
                 self.draft.delay = delay;
-                let key_edit = self.read_ai_settings(cx)?;
+                let key_edits = self.read_ai_settings(cx)?;
                 self.draft.save()?;
                 self.install_draft(w, cx);
-                self.apply_ai_key(key_edit, w, cx);
+                self.apply_ai_keys(key_edits, w, cx);
             }
             Clean => {
                 anyhow::ensure!(

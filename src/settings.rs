@@ -116,6 +116,16 @@ impl Default for Settings {
     }
 }
 impl Settings {
+    #[cfg(test)]
+    fn path() -> Option<PathBuf> {
+        // UI tests exercise Apply and quick switching without touching user preferences.
+        thread_local! {
+            static DIR: tempfile::TempDir = tempfile::tempdir().unwrap();
+        }
+        Some(DIR.with(|dir| dir.path().join("preferences.json")))
+    }
+
+    #[cfg(not(test))]
     fn path() -> Option<PathBuf> {
         Some(dirs::config_dir()?.join("AuroraTex/preferences.json"))
     }

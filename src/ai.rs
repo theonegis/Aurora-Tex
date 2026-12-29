@@ -3,16 +3,17 @@ mod client;
 mod form;
 mod models;
 mod panel;
+mod profiles;
 mod review;
 #[cfg(test)]
 mod tests;
 
 use crate::{preferences::Category, Command, Workspace};
-pub use client::Config;
 pub use client::{LM_STUDIO, OLLAMA, OPENAI};
 pub use form::Form;
 use gpui::{AppContext, Context, Entity, Focusable, Task, Window};
 use gpui_component::input::InputState;
+pub use profiles::Config;
 use review::Review;
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -29,6 +30,11 @@ pub enum Action {
     Open,
     Configure,
     Enable,
+    AddProfile,
+    SelectProfile(usize),
+    DeleteProfile,
+    ConfirmDelete,
+    UseProfile(usize),
     Preset(&'static str),
     Forget,
     TestConnection,
@@ -45,10 +51,16 @@ pub enum Action {
     RejectAll,
 }
 
+// A different tab may switch profiles while this request is in flight.
+struct Pending {
+    profile: profiles::Profile,
+    _task: Task<()>,
+}
+
 pub struct Assistant {
     pub open: bool,
     prompt: Entity<InputState>,
-    pending: Option<Task<()>>,
+    pending: Option<Pending>,
     review: Option<Review>,
     page: Page,
     notice: Option<&'static str>,
@@ -86,7 +98,19 @@ impl Workspace {
         match action {
             Action::Configure => true,
             Action::Enable => self.preferences && self.category == Category::Ai,
-            Action::Preset(_)
+            Action::UseProfile(index) => {
+                self.settings.ai.enabled
+                    && !self.preferences
+                    && self.active.is_some()
+                    && self.assistant.open
+                    && !self.assistant.has_work()
+                    && index < self.settings.ai.profiles.len()
+            }
+            Action::AddProfile
+            | Action::SelectProfile(_)
+            | Action::DeleteProfile
+            | Action::ConfirmDelete
+            | Action::Preset(_)
             | Action::Forget
             | Action::TestConnection
             | Action::ToggleModels
@@ -106,7 +130,7 @@ impl Workspace {
                     if self.assistant.prompt.read(cx).value().is_empty() {
                         self.handle_ai(Prompt(POLISH), w, cx);
                     }
-                    if self.settings.ai.model.is_empty() {
+                    if self.settings.ai.current().model.is_empty() {
                         self.focus_work_area(w, cx);
                     } else {
                         self.assistant.prompt.read(cx).focus_handle(cx).focus(w);
@@ -122,16 +146,32 @@ impl Workspace {
             Enable => {
                 self.draft.ai.enabled = !self.draft.ai.enabled;
                 if !self.draft.ai.enabled {
-                    self.ai_form.clear_key(w, cx);
+                    self.draft.ai = self.settings.ai.clone();
+                    self.draft.ai.enabled = false;
+                    self.ai_form.reset(&self.draft.ai, w, cx);
                     for doc in self.active.iter_mut().chain(&mut self.others) {
                         doc.assistant.pending = None;
                     }
                 }
                 self.settings_focus.focus(w);
             }
+            AddProfile => self.add_profile(w, cx),
+            SelectProfile(index) => self.select_profile(index, w, cx),
+            DeleteProfile => self.ai_form.confirm_delete = !self.ai_form.confirm_delete,
+            ConfirmDelete => self.delete_profile(w, cx),
+            UseProfile(index) => {
+                let mut next = self.settings.clone();
+                next.ai.active = index;
+                if next.save().is_ok() {
+                    self.settings = next;
+                    self.assistant.notice = None;
+                } else {
+                    self.assistant.notice = Some("无法保存配置，仍使用原配置。");
+                }
+            }
             Preset(base) => {
-                if self.ai_form.url.read(cx).value().as_str() != base {
-                    self.ai_form
+                if self.ai_fields().url.read(cx).value().as_str() != base {
+                    self.ai_fields()
                         .url
                         .update(cx, |input, cx| input.set_value(base, w, cx));
                 } else {
@@ -140,9 +180,10 @@ impl Workspace {
                 self.settings_focus.focus(w);
             }
             Forget => {
-                let forget = !self.ai_form.forget;
-                self.ai_form.clear_key(w, cx);
-                self.ai_form.forget = forget;
+                let fields = &mut self.ai_form.entries[self.draft.ai.active];
+                let forget = !fields.forget;
+                fields.clear_key(w, cx);
+                fields.forget = forget;
                 self.fetch_models(false, cx);
             }
             TestConnection => self.fetch_models(true, cx),
@@ -192,7 +233,7 @@ impl Workspace {
             return Err(COMPOSING);
         }
         let config = self.settings.ai.clone();
-        if config.model.trim().is_empty() {
+        if config.current().model.trim().is_empty() {
             return Err("请先设置模型名称。");
         }
         let instruction = input.value().trim().to_string();
@@ -217,11 +258,12 @@ impl Workspace {
             return Err("内容超过 128 KiB，请选择较短的段落。");
         }
 
-        let credentials = self.ai_form.credentials(&config, cx)?;
+        let credentials = self.ai_form.credentials(config.current(), cx)?;
         let id = self.id;
         let format = self.format.info().0;
         let executor = cx.background_executor().clone();
-        self.assistant.pending = Some(cx.spawn(async move |this, cx| {
+        let profile = config.current().clone();
+        let task = cx.spawn(async move |this, cx| {
             let result = executor
                 .spawn(async_compat::Compat::new(async move {
                     let key = credentials.await?;
@@ -240,7 +282,11 @@ impl Workspace {
                 app.finish_ai(id, result);
                 cx.notify();
             });
-        }));
+        });
+        self.assistant.pending = Some(Pending {
+            profile,
+            _task: task,
+        });
         Ok(())
     }
 

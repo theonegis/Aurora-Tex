@@ -879,7 +879,7 @@ impl Workspace {
         if !enabled {
             return page;
         }
-        let form = &self.ai_form;
+        let form = self.ai_fields();
         let presets = row().flex_wrap().children(
             [
                 ("Ollama", ai::OLLAMA),
@@ -898,7 +898,74 @@ impl Workspace {
                 .text_color(self.muted_ink())
                 .child(self.tr(label))
         };
-        let has_key = self.settings.ai.has_key_for(&form.url.read(cx).value());
+        let has_key = self
+            .draft
+            .ai
+            .current()
+            .has_key_for(&form.url.read(cx).value());
+        let profiles = self
+            .block()
+            .p_4()
+            .gap_2()
+            .child(
+                row()
+                    .flex_wrap()
+                    .child(div().flex_1().min_w_0().child(self.profile_choices(cx)))
+                    .child(
+                        self.button("ai-add", "新增配置", Command::Ai(AddProfile), false, cx)
+                            .debug_selector(|| "ai-add".into())
+                            .text_sm()
+                            .flex_shrink_0(),
+                    ),
+            )
+            .child(
+                row()
+                    .child(self.tr("配置名称"))
+                    .child(div().min_w_0().flex_1().child(Input::new(&form.name)))
+                    .child(
+                        self.button(
+                            "ai-delete",
+                            if self.ai_form.confirm_delete {
+                                "取消"
+                            } else {
+                                "删除配置"
+                            },
+                            Command::Ai(DeleteProfile),
+                            false,
+                            cx,
+                        )
+                        .debug_selector(|| "ai-delete".into())
+                        .text_sm()
+                        .flex_shrink_0(),
+                    ),
+            )
+            .when_else(
+                self.ai_form.confirm_delete,
+                |v| {
+                    v.child(
+                        row()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .child(hint("应用后将删除当前配置及其保存的密钥。")),
+                            )
+                            .child(
+                                self.button(
+                                    "ai-confirm-delete",
+                                    "确认删除",
+                                    Command::Ai(ConfirmDelete),
+                                    false,
+                                    cx,
+                                )
+                                .debug_selector(|| "ai-confirm-delete".into())
+                                .text_sm()
+                                .text_color(rgb(0xd45153)),
+                            ),
+                    )
+                },
+                |v| v.child(hint("点击应用保存所有配置，并使用当前选中的配置。")),
+            );
         let service = self
             .block()
             .p_4()
@@ -935,7 +1002,7 @@ impl Workspace {
             .child(hint(if form.forget {
                 "点击应用后，将移除此地址的密钥。"
             } else {
-                "本机服务可留空。密钥按地址保存在系统钥匙串中，留空保留原密钥。"
+                "本机可留空。密钥按配置和地址保存在系统钥匙串中，留空保留原密钥。"
             }))
             .child(self.connection_controls(cx).mt_2());
         let models = self
@@ -945,7 +1012,8 @@ impl Workspace {
             .child(self.model_picker(cx))
             .child(hint("选择支持对话的模型，也可手动填写模型 ID。"))
             .child(hint("测试连接仅查询模型列表，不发送文稿或生成内容。"));
-        page.child(self.section("OpenAI 兼容服务", service))
+        page.child(self.section("API 配置", profiles))
+            .child(self.section("OpenAI 兼容服务", service))
             .child(self.section("模型名称", models))
     }
 
@@ -1067,6 +1135,9 @@ impl Workspace {
             .child(
                 column()
                     .id(("pref-scroll", self.category as usize))
+                    .when(self.category == Category::Ai, |v| {
+                        v.track_scroll(&self.ai_form.scroll)
+                    })
                     .flex_1()
                     .items_center()
                     .h_full()

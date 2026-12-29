@@ -54,7 +54,12 @@ impl Workspace {
 
     fn ai_composer(&self, cx: &Context<Self>) -> Div {
         let ai = &self.assistant;
-        let config = &self.settings.ai;
+        let config = ai
+            .pending
+            .as_ref()
+            .map(|pending| &pending.profile)
+            .unwrap_or_else(|| self.settings.ai.current());
+        let can_switch = self.settings.ai.profiles.len() > 1 && ai.pending.is_none();
         let mut content = column().flex_shrink_0().gap_3().p_4().child(
             column()
                 .gap_1()
@@ -64,6 +69,10 @@ impl Workspace {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(self.tr("模型服务")),
                 )
+                .when(can_switch, |v| v.child(self.profile_choices(cx)))
+                .when(!can_switch && !config.name.is_empty(), |v| {
+                    v.child(div().text_sm().truncate().child(config.name.clone()))
+                })
                 .child(div().text_sm().child(config.base_url.clone()))
                 .when(!config.model.is_empty(), |v| {
                     v.child(

@@ -7,7 +7,7 @@
 | 参考 | 值得借鉴的做法 | 在 AuroraTex 中的选择 |
 | --- | --- | --- |
 | [Overleaf AI Assist](https://docs.overleaf.com/integrations-and-add-ons/ai-features) 与[修订模式](https://docs.overleaf.com/collaborating/track-changes) | 在写作过程中审阅建议，应用后可以撤销，修订支持批量处理。 | 从选区直接打开，明确显示发送范围。每次接受都有独立的撤销边界。 |
-| [Zed 的改动审阅](https://zed.dev/docs/ai/agent-panel)与[模型设置](https://zed.dev/docs/ai/quick-start) | 可以集中审阅各个修改块，也可以一次处理整组。支持自备密钥、本机模型和系统钥匙串。 | 当前标签保留自己的审阅进度。每次只处理一个文稿，使用服务地址区分密钥。 |
+| [Zed 的改动审阅](https://zed.dev/docs/ai/agent-panel)与[模型设置](https://zed.dev/docs/ai/quick-start) | 可以集中审阅各个修改块，也可以一次处理整组。支持自备密钥、本机模型和系统钥匙串。 | 当前标签保留自己的审阅进度。每次只处理一个文稿，使用配置标识和服务地址区分密钥。 |
 | [VS Code 的变更审阅](https://code.visualstudio.com/docs/agents/run/review-code-edits) | 有逐处导航、统一和并排对比。部分工作流在审阅前已经保存编辑。 | 为避免未经接受的内容进入自动保存、恢复草稿或排版任务，生成结果单独保留在内存里。 |
 | [Oleafly](https://github.com/Oleafly/Oleafly) 的[工具栏分组](https://github.com/Oleafly/Oleafly/blob/main/src/components/ui/toolbar-group.tsx)和[宽度适配](https://github.com/Oleafly/Oleafly/blob/main/src/lib/use-toolbar-layout.ts) | 在科研编辑器中把 AI 修改呈现为可审阅的差异，按窗口宽度安排工具。 | 按用途分组，优先保留操作按钮。借用可调整宽度的预览区，在窄窗口也能上下读完一组中文段落。 |
 

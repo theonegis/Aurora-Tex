@@ -86,8 +86,8 @@ impl Workspace {
                 if !app.ai_settings_visible() {
                     return None;
                 }
-                let form = &app.ai_form;
-                let mut config = app.settings.ai.clone();
+                let form = app.ai_fields();
+                let mut config = app.draft.ai.current().clone();
                 config.base_url = form.url.read(cx).value().trim().to_string();
                 if form.forget {
                     config.keyed_urls.clear();
@@ -96,7 +96,7 @@ impl Workspace {
                 let credentials = if !key.is_empty() && !form.forget {
                     Ok(Task::ready(Ok(Some(key.to_string()))))
                 } else {
-                    form.credentials(&config, cx)
+                    app.ai_form.credentials(&config, cx)
                 };
                 Some((config.base_url, credentials))
             }) else {
@@ -130,6 +130,7 @@ impl Workspace {
         let catalog = &mut self.ai_form.catalog;
         catalog.open = !catalog.open && !catalog.models().is_empty();
         if catalog.open {
+            self.ai_form.scroll.scroll_to_bottom();
             catalog.filter.update(cx, |e, cx| {
                 e.set_value("", w, cx);
                 e.focus(w, cx);
@@ -144,10 +145,10 @@ impl Workspace {
         let Some(id) = catalog.models().get(index).cloned() else {
             return;
         };
-        self.ai_form
+        catalog.open = false;
+        self.ai_fields()
             .model
             .update(cx, |e, cx| e.set_value(id, w, cx));
-        catalog.open = false;
         self.settings_focus.focus(w);
     }
 
@@ -212,7 +213,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(Input::new(&self.ai_form.model)),
+                    .child(Input::new(&self.ai_fields().model)),
             )
             .when(!catalog.models().is_empty(), |v| {
                 v.child(
@@ -259,7 +260,7 @@ impl Workspace {
         }
         let hover = self.hover_fill();
         let accent = self.draft.header_accent();
-        let selected = self.ai_form.model.read(cx).value();
+        let selected = self.ai_fields().model.read(cx).value();
         let list = uniform_list(
             "ai-model-list",
             count,

@@ -29,6 +29,7 @@ typst = "=0.15.1"
 typst-kit = { version = "=0.15.1", features = ["datetime", "scan-fonts", "embedded-fonts"] }
 typst-layout = "=0.15.1"
 typst-pdf = "=0.15.1"
+uuid = { version = "1", features = ["v4", "serde"] }
 typst-render = "=0.15.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
