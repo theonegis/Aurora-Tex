@@ -20,3 +20,6 @@ within the marked string, and gives a collapsed candidate anchor a nonzero width
 window_border.rs exports window_content_insets via lib.rs so panels and menus
 use the same per-edge decoration geometry as the root. Tiled edges have no
 resize target. Check these changes when updating GPUI or gpui-component.
+
+Popup menus use a border without a shadow and block clicks on the editor underneath,
+including disabled items and separators. Menu rows expose GPUI test selectors.

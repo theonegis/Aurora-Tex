@@ -193,7 +193,7 @@ impl Workspace {
         let menu = column()
             .debug_selector(|| "toolbar-popup".into())
             .rounded(px(12.))
-            .shadow_lg()
+            .when(self.tab_menu.is_none(), |menu| menu.shadow_lg())
             .border_1()
             .border_color(rgba(if dark { 0xffffff1f } else { 0x00000018 }))
             .bg(self.elevated())

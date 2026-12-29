@@ -85,6 +85,7 @@ impl ParentElement for MenuItemElement {
 impl RenderOnce for MenuItemElement {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         h_flex()
+            .debug_selector(|| format!("popup-item-{:?}", self.id))
             .id(self.id)
             .group(&self.group_name)
             .gap_x_1()

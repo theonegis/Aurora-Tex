@@ -1172,6 +1172,7 @@ impl Workspace {
             items = items.child(
                 row()
                     .id(("tab-ctx", i))
+                    .debug_selector(move || format!("tab-ctx-{i}"))
                     .h(px(30.))
                     .px_2()
                     .gap_2()

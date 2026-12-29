@@ -583,6 +583,56 @@ mod tests {
     use crate::{Format, Root, Workspace};
     use gpui::{AppContext, TestAppContext};
     #[gpui::test]
+    fn right_click_menus_protect_the_editor_and_target_the_clicked_tab(cx: &mut TestAppContext) {
+        use gpui::{point, px, size, MouseButton};
+        cx.update(gpui_component::init);
+        let mut workspace = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            workspace = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = workspace.unwrap();
+        cx.simulate_resize(size(px(1000.), px(700.)));
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.load(None, Format::Markdown, "First".into(), w, cx);
+                app.load(None, Format::Markdown, "Second document".into(), w, cx);
+                app.editor.update(cx, |e, cx| e.select_bytes(0..15, w, cx));
+            });
+        });
+        cx.run_until_parked();
+        let editor = cx.debug_bounds("editor-body").unwrap();
+        let pos = editor.origin + point(px(70.), px(10.));
+        cx.simulate_mouse_down(pos, MouseButton::Right, Default::default());
+        cx.simulate_mouse_up(pos, MouseButton::Right, Default::default());
+        // The disabled definition command must not move the caret behind the menu.
+        let disabled = cx.debug_bounds("popup-item-Integer(0)").unwrap();
+        cx.simulate_click(disabled.center(), Default::default());
+        cx.update(|_, cx| {
+            assert_eq!(view.read(cx).editor.read(cx).selected_byte_range(), 0..15);
+        });
+        let copy = cx.debug_bounds("popup-item-Integer(4)").unwrap();
+        cx.simulate_click(copy.center(), Default::default());
+        cx.update(|_, cx| {
+            let copied = cx.read_from_clipboard().and_then(|item| item.text());
+            assert_eq!(copied.as_deref(), Some("Second document"));
+        });
+
+        let tab = cx.debug_bounds("document-tab-1").unwrap().center();
+        cx.simulate_mouse_down(tab, MouseButton::Right, Default::default());
+        cx.simulate_mouse_up(tab, MouseButton::Right, Default::default());
+        let close = cx.debug_bounds("tab-ctx-3").unwrap();
+        cx.simulate_click(close.center(), Default::default());
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert!(app.tab_menu.is_none());
+            assert_eq!(app.documents().count(), 1);
+            assert_eq!(app.id, 2);
+        });
+    }
+
+    #[gpui::test]
     fn hover_close_and_new_tab(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let mut workspace = None;
