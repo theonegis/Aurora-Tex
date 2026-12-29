@@ -1,6 +1,7 @@
 //! Each document owns its prompt, pending task and uncommitted proposal.
 mod client;
 mod form;
+mod models;
 mod panel;
 mod review;
 #[cfg(test)]
@@ -27,8 +28,12 @@ pub enum Action {
     Toggle,
     Open,
     Configure,
+    Enable,
     Preset(&'static str),
     Forget,
+    TestConnection,
+    ToggleModels,
+    SelectModel(usize),
     Prompt(&'static str),
     Request(bool),
     Cancel,
@@ -50,6 +55,11 @@ pub struct Assistant {
 }
 
 impl Assistant {
+    pub fn disable(&mut self) {
+        self.pending = None;
+        self.open = false;
+    }
+
     pub fn has_work(&self) -> bool {
         self.pending.is_some() || self.review.is_some()
     }
@@ -72,6 +82,19 @@ const CHANGED: &str = "文稿已变化。请拒绝剩余建议，再重新生成
 const COMPOSING: &str = "请先完成输入法选词。";
 
 impl Workspace {
+    pub fn ai_action_available(&self, action: Action) -> bool {
+        match action {
+            Action::Configure => true,
+            Action::Enable => self.preferences && self.category == Category::Ai,
+            Action::Preset(_)
+            | Action::Forget
+            | Action::TestConnection
+            | Action::ToggleModels
+            | Action::SelectModel(_) => self.ai_settings_visible(),
+            _ => self.active.is_some() && self.settings.ai.enabled && !self.preferences,
+        }
+    }
+
     pub fn handle_ai(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
         use Action::*;
         match action {
@@ -96,17 +119,35 @@ impl Workspace {
                 }
                 self.handle(Command::Category(Category::Ai), w, cx);
             }
+            Enable => {
+                self.draft.ai.enabled = !self.draft.ai.enabled;
+                if !self.draft.ai.enabled {
+                    self.ai_form.clear_key(w, cx);
+                    for doc in self.active.iter_mut().chain(&mut self.others) {
+                        doc.assistant.pending = None;
+                    }
+                }
+                self.settings_focus.focus(w);
+            }
             Preset(base) => {
-                self.ai_form
-                    .url
-                    .update(cx, |input, cx| input.set_value(base, w, cx));
-                self.ai_form.model.read(cx).focus_handle(cx).focus(w);
+                if self.ai_form.url.read(cx).value().as_str() != base {
+                    self.ai_form
+                        .url
+                        .update(cx, |input, cx| input.set_value(base, w, cx));
+                } else {
+                    self.fetch_models(false, cx);
+                }
+                self.settings_focus.focus(w);
             }
             Forget => {
                 let forget = !self.ai_form.forget;
                 self.ai_form.clear_key(w, cx);
                 self.ai_form.forget = forget;
+                self.fetch_models(false, cx);
             }
+            TestConnection => self.fetch_models(true, cx),
+            ToggleModels => self.toggle_models(w, cx),
+            SelectModel(index) => self.select_model(index, w, cx),
             Prompt(instruction) => {
                 let text = self.tr(instruction);
                 self.assistant
@@ -142,6 +183,9 @@ impl Workspace {
     }
 
     fn request_ai(&mut self, selection: bool, cx: &mut Context<Self>) -> Result<(), &'static str> {
+        if !self.settings.ai.enabled {
+            return Err("AI 写作已关闭。");
+        }
         let input = self.assistant.prompt.read(cx);
         let editor = self.editor.read(cx);
         if editor.is_composing() || input.is_composing() {
@@ -201,6 +245,9 @@ impl Workspace {
     }
 
     fn finish_ai(&mut self, id: usize, result: Result<Review, &'static str>) {
+        if !self.settings.ai.enabled {
+            return;
+        }
         self.for_document(id, |app, _| {
             let ai = &mut app.assistant;
             ai.pending = None;

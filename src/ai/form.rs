@@ -1,3 +1,4 @@
+use super::models::Catalog;
 use super::{client, Config};
 use crate::{preferences::Category, Workspace};
 use gpui::*;
@@ -8,9 +9,11 @@ pub struct Form {
     pub model: Entity<InputState>,
     pub key: Entity<InputState>,
     pub forget: bool,
+    pub(super) catalog: Catalog,
     session: Option<(String, String)>,
     saving: bool,
     _url_change: Subscription,
+    _key_change: Subscription,
 }
 
 pub enum KeyEdit {
@@ -18,12 +21,18 @@ pub enum KeyEdit {
     Delete(String),
 }
 
-fn password(w: &mut Window, cx: &mut Context<Workspace>) -> Entity<InputState> {
-    cx.new(|cx| {
+fn password(w: &mut Window, cx: &mut Context<Workspace>) -> (Entity<InputState>, Subscription) {
+    let key = cx.new(|cx| {
         InputState::new(w, cx)
             .masked(true)
             .validate(|v, _| v.bytes().all(|b| b.is_ascii_graphic()))
-    })
+    });
+    let sub = cx.subscribe(&key, |app, _, event: &InputEvent, cx| match event {
+        InputEvent::Change => app.fetch_models(false, cx),
+        InputEvent::PressEnter { .. } => app.fetch_models(true, cx),
+        _ => {}
+    });
+    (key, sub)
 }
 
 impl Form {
@@ -34,22 +43,25 @@ impl Form {
             if matches!(event, InputEvent::Change) {
                 // Discard the previous input's undo stack as well as its visible value.
                 app.ai_form.clear_key(w, cx);
-                cx.notify();
+                app.fetch_models(false, cx);
             }
         });
+        let (key, key_change) = password(w, cx);
         Self {
             url,
             model,
-            key: password(w, cx),
+            key,
+            catalog: Catalog::new(w, cx),
             forget: false,
             session: None,
             saving: false,
             _url_change: sub,
+            _key_change: key_change,
         }
     }
 
     pub fn clear_key(&mut self, w: &mut Window, cx: &mut Context<Workspace>) {
-        self.key = password(w, cx);
+        (self.key, self._key_change) = password(w, cx);
         self.forget = false;
     }
 
@@ -90,6 +102,12 @@ impl Form {
 
 impl Workspace {
     pub fn read_ai_settings(&mut self, cx: &App) -> anyhow::Result<Option<KeyEdit>> {
+        if !self.draft.ai.enabled {
+            // Disabling must work even with an unfinished URL or a locked keychain.
+            self.draft.ai = self.settings.ai.clone();
+            self.draft.ai.enabled = false;
+            return Ok(None);
+        }
         let base_url = self
             .ai_form
             .url
@@ -118,6 +136,7 @@ impl Workspace {
             anyhow::bail!("请等待钥匙串操作完成。");
         }
         self.draft.ai = Config {
+            enabled: true,
             base_url,
             model,
             keyed_urls,

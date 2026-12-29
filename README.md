@@ -32,13 +32,15 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 
 ## AI 写作与修改审阅
 
-打开「设置 → AI 写作」，选择服务地址，填写模型 ID 和所需的 API Key，点击「应用」。AI 为可选功能，默认不会发送文稿。AuroraTex 通过 OpenAI 兼容的 Chat Completions 接口连接模型，基础地址后会自动追加 `/chat/completions`。
+AI 写作默认关闭，升级时已有的服务地址和密钥也不会自动启用 AI。打开「设置 → AI 写作」，手动打开「启用 AI 写作」。开启后，每次进入该设置页、更换服务地址或输入密钥，AuroraTex 都会自动获取模型列表。点击「测试连接」可立即重试并刷新列表。
+
+点击「选择模型」搜索支持对话的模型，或手动填写模型 ID，再点击「应用」。测试连接只向基础地址追加 `/models` 并发起 GET 请求，不发送文稿，也不验证各个模型能否生成内容。若服务不提供列表，仍可手动指定支持 `/chat/completions` 的模型。关闭 AI 并应用后，已保存的服务配置会保留。
 
 | 服务 | 基础地址 | 准备工作 |
 | --- | --- | --- |
-| [Ollama](https://docs.ollama.com/api/openai-compatibility) | `http://127.0.0.1:11434/v1` | 启动本机服务，填写 `ollama list` 中已安装的模型名 |
-| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | `http://127.0.0.1:1234/v1` | 加载模型，开启本地服务器，填写服务器显示的模型 ID |
-| [OpenAI](https://developers.openai.com/api/reference/resources/chat) 或兼容服务 | `https://api.openai.com/v1` 或服务商提供的 HTTPS 基础地址 | 填写支持 Chat Completions 的模型 ID 和该服务的 API Key |
+| [Ollama](https://docs.ollama.com/api/openai-models) | `http://127.0.0.1:11434/v1` | 下载模型并启动本机服务，可用 `ollama list` 核对已安装的模型 |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat/models) | `http://127.0.0.1:1234/v1` | 准备好模型并开启本地服务器 |
+| [OpenAI](https://developers.openai.com/api/reference/resources/models/methods/list) 或兼容服务 | `https://api.openai.com/v1` 或服务商提供的 HTTPS 基础地址 | 填写对应服务的 API Key |
 
 本机服务允许留空密钥。API Key 按服务地址保存在系统钥匙串中，不写入 `preferences.json`。钥匙串不可用时，新密钥仅在本次运行有效。要删除密钥，请切换到对应地址，点击「移除密钥」后应用。切换地址会清空尚未提交的密钥输入框。
 
@@ -139,7 +141,7 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 | 保存 / 另存为 | Ctrl+S / Ctrl+Shift+S | ⌘S / ⌘⇧S |
 | 下一个 / 上一个标签 | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
 | 项目搜索 | Ctrl+Shift+F | ⌘⇧F |
-| 展开或收起 AI 写作 | Ctrl+Shift+I | ⌘⇧I |
+| 展开或收起 AI 写作（需先启用） | Ctrl+Shift+I | ⌘⇧I |
 | 在预览定位光标 | Ctrl+Shift+J | ⌘⇧J |
 | 转到行 | Ctrl+L | ⌘L |
 | 进入或退出专注写作 | F8 | F8 |

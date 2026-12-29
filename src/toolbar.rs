@@ -249,26 +249,32 @@ impl Workspace {
                     tool("tabler/text-plus", "插入与格式", InsertMenu),
                 ],
             );
-            let actions = self.tool_group(
-                30.,
-                [
-                    tool(
-                        "tabler/sparkles",
-                        if mac {
-                            "AI 写作  ⇧⌘I"
-                        } else {
-                            "AI 写作  Ctrl+Shift+I"
-                        },
-                        Ai(ai::Action::Toggle),
+            let actions = row()
+                .gap_0()
+                .h(px(30.))
+                .flex_shrink_0()
+                .when(s.ai.enabled, |v| {
+                    v.child(
+                        tool(
+                            "tabler/sparkles",
+                            if mac {
+                                "AI 写作  ⇧⌘I"
+                            } else {
+                                "AI 写作  Ctrl+Shift+I"
+                            },
+                            Ai(ai::Action::Toggle),
+                        )
+                        .when(roomy, |v| {
+                            v.w(px(54.))
+                                .gap_1()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(s.header_accent())
+                                .child("AI")
+                        }),
                     )
-                    .when(roomy, |v| {
-                        v.w(px(54.))
-                            .gap_1()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(s.header_accent())
-                            .child("AI")
-                    }),
+                })
+                .child(
                     tool(
                         "tabler/prompt",
                         if mac {
@@ -286,8 +292,7 @@ impl Workspace {
                             .text_color(self.icon_ink())
                             .child(if mac { "⌘K" } else { "Ctrl+K" })
                     }),
-                ],
-            );
+                );
             let layout = self
                 .joined(
                     30.,
@@ -570,6 +575,7 @@ mod tests {
         let text = "湖泊研究";
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
+                app.settings.ai.enabled = true;
                 app.load(None, Format::Markdown, text.into(), w, cx);
                 app.editor
                     .update(cx, |e, cx| e.select_bytes(0.."湖泊".len(), w, cx));
@@ -656,6 +662,7 @@ mod tests {
         let view = view.unwrap();
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
+                app.settings.ai.enabled = true;
                 app.settings.latex_auto = false;
                 app.settings.appearance = Appearance::Dark;
                 app.settings.english = true;

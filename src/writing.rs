@@ -755,26 +755,28 @@ impl Workspace {
             );
         }
         bar = bar
-            .child(div().w(px(1.)).h(px(14.)).mx(px(3.)).bg(self.line()))
-            .child(
-                row()
-                    .id("selection-ai")
-                    .debug_selector(|| "selection-ai".into())
-                    .size(px(24.))
-                    .rounded(px(6.))
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |v| v.bg(hover))
-                    .active(move |v| v.bg(press))
-                    .tooltip({
-                        let label = self.tr("AI 写作");
-                        move |w, cx| Tooltip::new(label).build(w, cx)
-                    })
-                    .child(glyph("tabler/sparkles", 17., self.settings.header_accent()))
-                    .on_click(cx.listener(|app, _, w, cx| {
-                        app.handle(Command::Ai(ai::Action::Open), w, cx)
-                    })),
-            )
+            .when(self.settings.ai.enabled, |bar| {
+                bar.child(div().w(px(1.)).h(px(14.)).mx(px(3.)).bg(self.line()))
+                    .child(
+                        row()
+                            .id("selection-ai")
+                            .debug_selector(|| "selection-ai".into())
+                            .size(px(24.))
+                            .rounded(px(6.))
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |v| v.bg(hover))
+                            .active(move |v| v.bg(press))
+                            .tooltip({
+                                let label = self.tr("AI 写作");
+                                move |w, cx| Tooltip::new(label).build(w, cx)
+                            })
+                            .child(glyph("tabler/sparkles", 17., self.settings.header_accent()))
+                            .on_click(cx.listener(|app, _, w, cx| {
+                                app.handle(Command::Ai(ai::Action::Open), w, cx)
+                            })),
+                    )
+            })
             .child(
                 div()
                     .pr_1()

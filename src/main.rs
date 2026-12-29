@@ -614,6 +614,9 @@ impl Workspace {
     // Shared by keyboard shortcuts, native menus and the command palette.
     fn command_available(&self, cmd: Command) -> bool {
         use Command::*;
+        if let Ai(action) = cmd {
+            return self.ai_action_available(action);
+        }
         self.active.is_some()
             || matches!(
                 cmd,
@@ -654,7 +657,6 @@ impl Workspace {
                     | BrowseTypst
                     | LinkedScroll
                     | Mode(_)
-                    | Ai(ai::Action::Configure | ai::Action::Preset(_) | ai::Action::Forget)
             )
     }
     fn handle(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
@@ -677,6 +679,7 @@ impl Workspace {
         .then(|| self.location(cx));
         self.about_detail = None;
         let was_open = self.preferences;
+        let was_ai = self.ai_settings_visible();
         self.settings_notice = None;
         if let Err(e) = self.run(cmd, w, cx) {
             if self.preferences {
@@ -691,6 +694,9 @@ impl Workspace {
         if was_open && !self.preferences {
             self.ai_form.clear_key(w, cx);
             self.settings.apply(cx);
+        }
+        if was_ai != self.ai_settings_visible() {
+            self.fetch_models(false, cx);
         }
         cx.notify();
     }

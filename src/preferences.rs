@@ -859,6 +859,26 @@ impl Workspace {
     }
     fn ai_page(&self, cx: &Context<Self>) -> Div {
         use ai::Action::*;
+        let enabled = self.draft.ai.enabled;
+        let page = column().gap_4().flex_shrink_0().child(
+            self.block().child(
+                self.field(
+                    "启用 AI 写作",
+                    if enabled {
+                        "自动查询模型列表。点击应用后即可在编辑器中使用 AI。"
+                    } else {
+                        "默认关闭。开启后将连接所选服务，自动获取模型列表。"
+                    },
+                )
+                .child(
+                    self.switch("ai-enable", enabled, Command::Ai(Enable), cx)
+                        .debug_selector(|| "ai-enable".into()),
+                ),
+            ),
+        );
+        if !enabled {
+            return page;
+        }
         let form = &self.ai_form;
         let presets = row().flex_wrap().children(
             [
@@ -878,38 +898,22 @@ impl Workspace {
                 .text_color(self.muted_ink())
                 .child(self.tr(label))
         };
+        let has_key = self.settings.ai.has_key_for(&form.url.read(cx).value());
         let service = self
             .block()
             .p_4()
             .gap_2()
             .child(presets)
-            .child(div().mt_2().child(self.tr("服务地址")))
+            .child(div().mt_1().child(self.tr("服务地址")))
             .child(Input::new(&form.url))
-            .child(hint(
-                "填写基础地址，例如 http://127.0.0.1:11434/v1。应用会追加 /chat/completions。",
-            ))
-            .child(div().mt_2().child(self.tr("模型名称")))
-            .child(Input::new(&form.model))
-            .child(hint(
-                "使用服务提供的模型 ID。本机模型需先在 Ollama 或 LM Studio 中启动。",
-            ));
-        let key = self
-            .block()
-            .p_4()
-            .gap_2()
-            .when(!form.forget, |v| {
-                v.child(Input::new(&form.key).mask_toggle())
-            })
-            .child(hint(if form.forget {
-                "点击应用后，将移除此地址的密钥。"
-            } else {
-                "本机服务可留空。密钥按地址保存在系统钥匙串中，留空保留原密钥。"
-            }))
-            .when(
-                self.settings.ai.has_key_for(&form.url.read(cx).value()),
-                |v| {
-                    v.child(
-                        row().child(
+            .child(hint("填写基础地址，例如 http://127.0.0.1:11434/v1。"))
+            .child(
+                row()
+                    .mt_1()
+                    .child("API Key")
+                    .child(spacer())
+                    .when(has_key, |v| {
+                        v.child(
                             self.button(
                                 "ai-delete-key",
                                 if form.forget {
@@ -922,18 +926,27 @@ impl Workspace {
                                 cx,
                             )
                             .text_sm(),
-                        ),
-                    )
-                },
-            );
-        column()
-            .gap_5()
-            .flex_shrink_0()
-            .child(self.section("OpenAI 兼容服务", service))
-            .child(self.section("API Key", key))
-            .child(hint(
-                "仅点击发送时才会提交修改要求和选区或全文。请确认服务可信。",
-            ))
+                        )
+                    }),
+            )
+            .when(!form.forget, |v| {
+                v.child(Input::new(&form.key).mask_toggle())
+            })
+            .child(hint(if form.forget {
+                "点击应用后，将移除此地址的密钥。"
+            } else {
+                "本机服务可留空。密钥按地址保存在系统钥匙串中，留空保留原密钥。"
+            }))
+            .child(self.connection_controls(cx).mt_2());
+        let models = self
+            .block()
+            .p_4()
+            .gap_2()
+            .child(self.model_picker(cx))
+            .child(hint("选择支持对话的模型，也可手动填写模型 ID。"))
+            .child(hint("测试连接仅查询模型列表，不发送文稿或生成内容。"));
+        page.child(self.section("OpenAI 兼容服务", service))
+            .child(self.section("模型名称", models))
     }
 
     pub fn settings_panel(&self, cx: &Context<Self>) -> impl IntoElement {
@@ -1039,7 +1052,10 @@ impl Workspace {
             .relative()
             .on_key_down(cx.listener(|app, e: &KeyDownEvent, w, cx| {
                 if e.keystroke.key == "escape" {
-                    if app.about_detail.take().is_some() || app.font_list.take().is_some() {
+                    if app.close_models()
+                        || app.about_detail.take().is_some()
+                        || app.font_list.take().is_some()
+                    {
                         cx.notify();
                     } else {
                         app.handle(Command::Preferences, w, cx);

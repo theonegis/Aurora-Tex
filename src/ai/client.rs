@@ -14,6 +14,7 @@ const BAD_REPLY: &str = "未收到有效改稿，请检查模型和服务地址�
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct Config {
+    pub enabled: bool,
     pub base_url: String,
     pub model: String,
     // Only endpoint IDs go in preferences. Secrets live in the platform keychain.
@@ -23,6 +24,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            enabled: false,
             base_url: OLLAMA.into(),
             model: String::new(),
             keyed_urls: Default::default(),
@@ -41,6 +43,10 @@ pub fn local(url: &Url) -> bool {
 }
 
 pub fn endpoint(base: &str) -> Result<Url, &'static str> {
+    api_url(base, &["chat", "completions"])
+}
+
+fn api_url(base: &str, path: &[&str]) -> Result<Url, &'static str> {
     let base = base.trim().trim_end_matches('/');
     if base.contains('\\')
         || base.chars().any(char::is_whitespace)
@@ -63,8 +69,106 @@ pub fn endpoint(base: &str) -> Result<Url, &'static str> {
     url.path_segments_mut()
         .map_err(|_| INVALID_URL)?
         .pop_if_empty()
-        .extend(["chat", "completions"]);
+        .extend(path);
     Ok(url)
+}
+
+fn client(url: &Url, seconds: u64) -> Result<Client, &'static str> {
+    let mut builder = Client::builder()
+        .redirect_policy(redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(seconds));
+    if local(url) {
+        builder = builder.no_proxy();
+    }
+    builder.build().map_err(|_| "无法初始化网络连接。")
+}
+
+const BAD_LIST: &str = "未收到有效的模型列表，请检查基础地址或手动填写模型 ID。";
+const TOO_LARGE: &str = "模型列表过大，请手动填写模型 ID。";
+const UNREACHABLE: &str = "连接失败，请检查服务地址和模型服务是否已启动。";
+
+fn parse_models(bytes: &[u8]) -> Result<(Vec<String>, Option<String>), &'static str> {
+    #[derive(Deserialize)]
+    struct Page {
+        data: Vec<Model>,
+        #[serde(default)]
+        has_more: bool,
+        last_id: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Model {
+        id: String,
+    }
+    let page: Page = serde_json::from_slice(bytes).map_err(|_| BAD_LIST)?;
+    let valid =
+        |s: &str| !s.trim().is_empty() && s.len() <= 512 && !s.chars().any(char::is_control);
+    let next = if page.has_more {
+        Some(page.last_id.filter(|s| valid(s)).ok_or(BAD_LIST)?)
+    } else {
+        None
+    };
+    let mut ids = Vec::new();
+    for model in page.data {
+        if !valid(&model.id) {
+            return Err(BAD_LIST);
+        }
+        ids.push(model.id.trim().to_owned());
+    }
+    Ok((ids, next))
+}
+
+// Discovery never sends a prompt, current model ID or document contents.
+pub async fn models(base: &str, key: Option<&str>) -> Result<Vec<String>, &'static str> {
+    let mut url = api_url(base, &["models"])?;
+    let key = key.filter(|k| !k.is_empty());
+    if !local(&url) && key.is_none() {
+        return Err(MISSING_KEY);
+    }
+    let client = client(&url, 12)?;
+    let network = |err: reqwest::Error| {
+        if err.is_timeout() {
+            "连接超时，请稍后重试。"
+        } else {
+            UNREACHABLE
+        }
+    };
+    let mut ids = Vec::new();
+    let mut remaining = 4 * 1024 * 1024;
+    let mut cursors = std::collections::BTreeSet::new();
+    loop {
+        let mut request = client.get(url.clone());
+        if let Some(token) = key {
+            request = request.bearer_auth(token);
+        }
+        let mut response = request.send().await.map_err(network)?;
+        match response.status().as_u16() {
+            200 => {}
+            401 | 403 => return Err("认证失败，请检查 API Key 和模型列表权限。"),
+            404 | 405 => return Err("找不到模型列表接口，请检查基础地址或手动填写模型 ID。"),
+            429 => return Err("请求过多或额度不足，请稍后重试。"),
+            _ => return Err("无法获取模型列表，请检查服务地址或稍后重试。"),
+        }
+        let mut raw = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(network)? {
+            if chunk.len() > remaining {
+                return Err(TOO_LARGE);
+            }
+            remaining -= chunk.len();
+            raw.extend_from_slice(&chunk);
+        }
+        let (page, next) = parse_models(&raw)?;
+        ids.extend(page);
+        let Some(next) = next else { break };
+        if cursors.len() >= 9 || !cursors.insert(next.clone()) {
+            return Err(TOO_LARGE);
+        }
+        // Only accept a cursor, never follow a server-supplied link with the key.
+        url.query_pairs_mut().clear().append_pair("after", &next);
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
 }
 
 // Never echo a provider error body or request URL. It may contain private text or credentials.
@@ -91,18 +195,14 @@ pub async fn request(
     instruction: &str,
     excerpt: &str,
 ) -> Result<String, &'static str> {
+    if !config.enabled {
+        return Err("AI 写作已关闭。");
+    }
     let url = endpoint(&config.base_url)?;
     if (config.keyed_urls.contains(url.as_str()) || !local(&url)) && key.is_none_or(str::is_empty) {
         return Err(MISSING_KEY);
     }
-    let mut builder = Client::builder()
-        .redirect_policy(redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(12))
-        .timeout(Duration::from_secs(180));
-    if local(&url) {
-        builder = builder.no_proxy();
-    }
-    let client = builder.build().map_err(|_| "无法初始化网络连接。")?;
+    let client = client(&url, 180)?;
     let mut req = client.post(url).json(&json!({
         "model": config.model,
         "stream": false,
@@ -124,7 +224,7 @@ pub async fn request(
         if err.is_timeout() {
             "请求超时，请缩小选区或稍后重试。"
         } else {
-            "连接失败，请检查服务地址和模型服务是否已启动。"
+            UNREACHABLE
         }
     };
     let mut response = req.send().await.map_err(connection_error)?;

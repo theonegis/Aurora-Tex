@@ -265,6 +265,9 @@ impl Workspace {
         for doc in self.active.iter_mut().chain(&mut self.others) {
             doc.linked.last_reset();
             let s = &self.settings;
+            if !s.ai.enabled {
+                doc.assistant.disable();
+            }
             doc.editor.update(cx, |input, cx| {
                 input.set_line_number(s.line_numbers, w, cx);
                 if s.wrap != old.wrap {
