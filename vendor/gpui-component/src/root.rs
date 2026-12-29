@@ -406,6 +406,7 @@ impl Render for Root {
                 .relative()
                 .size_full()
                 .font_family(cx.theme().font_family.clone())
+                .rounded(crate::window_content_radius(window))
                 .bg(cx.theme().background)
                 .text_color(cx.theme().foreground)
                 .child(self.view.clone()),

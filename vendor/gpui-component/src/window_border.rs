@@ -13,7 +13,23 @@ const SHADOW_SIZE: Pixels = px(0.0);
 #[cfg(target_os = "linux")]
 const SHADOW_SIZE: Pixels = px(12.0);
 const BORDER_SIZE: Pixels = px(1.0);
-pub(crate) const BORDER_RADIUS: Pixels = px(0.0);
+
+fn frame_radius(window: &Window) -> Pixels {
+    if cfg!(target_os = "linux")
+        && !window.is_maximized()
+        && !window.is_fullscreen()
+        && matches!(window.window_decorations(), Decorations::Client { tiling } if !tiling.is_tiled())
+    {
+        px(12.)
+    } else {
+        px(0.)
+    }
+}
+
+/// Radius of surfaces nested inside the client-side border.
+pub fn window_content_radius(window: &Window) -> Pixels {
+    (frame_radius(window) - BORDER_SIZE).max(px(0.))
+}
 
 /// Create a new window border.
 pub fn window_border() -> WindowBorder {
@@ -66,6 +82,7 @@ impl ParentElement for WindowBorder {
 impl RenderOnce for WindowBorder {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let decorations = window.window_decorations();
+        let radius = frame_radius(window);
         window.set_client_inset(SHADOW_SIZE);
 
         div()
@@ -112,12 +129,7 @@ impl RenderOnce for WindowBorder {
                         .size_full()
                         .absolute(),
                     )
-                    .when(!(tiling.top || tiling.right), |div| {
-                        div.rounded_tr(BORDER_RADIUS)
-                    })
-                    .when(!(tiling.top || tiling.left), |div| {
-                        div.rounded_tl(BORDER_RADIUS)
-                    })
+                    .rounded(radius)
                     .when(!tiling.top, |div| div.pt(SHADOW_SIZE))
                     .when(!tiling.bottom, |div| div.pb(SHADOW_SIZE))
                     .when(!tiling.left, |div| div.pl(SHADOW_SIZE))
@@ -138,12 +150,7 @@ impl RenderOnce for WindowBorder {
                     .map(|div| match decorations {
                         Decorations::Server => div,
                         Decorations::Client { tiling } => div
-                            .when(!(tiling.top || tiling.right), |div| {
-                                div.rounded_tr(BORDER_RADIUS)
-                            })
-                            .when(!(tiling.top || tiling.left), |div| {
-                                div.rounded_tl(BORDER_RADIUS)
-                            })
+                            .rounded(radius)
                             .border_color(cx.theme().window_border)
                             .when(!tiling.top, |div| div.border_t(BORDER_SIZE))
                             .when(!tiling.bottom, |div| div.border_b(BORDER_SIZE))

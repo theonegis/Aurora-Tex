@@ -2,7 +2,7 @@ use crate::{settings::Settings, Workspace};
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{tooltip::Tooltip, InteractiveElementExt};
 
-pub const HEIGHT: f32 = 52.;
+pub const HEIGHT: f32 = 46.;
 const MAC_TITLE: f32 = 32.;
 
 impl Settings {
@@ -97,6 +97,7 @@ impl Workspace {
     pub fn header(&self, chrome: Chrome, tools: Div, w: &Window) -> Div {
         let s = self.style_settings();
         let title = chrome.title_height(w);
+        let radius = gpui_component::window_content_radius(w);
         let sheen = if s.dark() { 0xffffff12 } else { 0xffffff78 };
         let stroke = if s.dark() { 0xffffff1c } else { 0x00000016 };
         let catchlight = if s.dark() { 0xffffff1a } else { 0xffffffb8 };
@@ -107,19 +108,26 @@ impl Workspace {
             .flex_shrink_0()
             .relative()
             .h(px(HEIGHT + title))
+            .rounded_t(radius)
             .bg(s.header_background(w.is_window_active()))
             .when(s.mica, |v| {
-                v.child(div().absolute().inset_0().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(rgba(sheen), 0.),
-                    linear_color_stop(rgba(0xffffff00), 1.),
-                )))
+                v.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_t(radius)
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(rgba(sheen), 0.),
+                            linear_color_stop(rgba(0xffffff00), 1.),
+                        )),
+                )
                 .child(
                     div()
                         .absolute()
                         .top_0()
-                        .left_0()
-                        .right_0()
+                        .left(radius)
+                        .right(radius)
                         .h(px(1.))
                         .bg(rgba(catchlight)),
                 )

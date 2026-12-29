@@ -636,6 +636,7 @@ impl Render for Workspace {
                 .flex_shrink_0()
         };
         let toolbar = self.toolbar(chrome, w, cx);
+        let radius = gpui_component::window_content_radius(w);
         column()
             .relative()
             .track_focus(&self.workspace_focus)
@@ -663,6 +664,7 @@ impl Render for Workspace {
                 )
             })
             .size_full()
+            .rounded(radius)
             .bg(rgb(base))
             .text_color(rgb(ink))
             .text_size(px(s.ui_size as f32))
@@ -821,6 +823,7 @@ impl Render for Workspace {
                     v.child(
                         row()
                             .h(px(26.))
+                            .rounded_b(radius)
                             .flex_shrink_0()
                             .px_4()
                             .text_size(px(11.5))
@@ -856,6 +859,7 @@ impl Render for Workspace {
                         row()
                             .px_3()
                             .h(px(30.))
+                            .rounded_b(radius)
                             .gap_3()
                             .bg(self.chrome_bar())
                             .border_t_1()
