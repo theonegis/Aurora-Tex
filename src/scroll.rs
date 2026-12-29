@@ -173,6 +173,7 @@ impl Workspace {
             .cloned()
             .ok_or_else(|| anyhow::anyhow!("{}", self.tr("当前预览没有可用的源码位置")))?;
         self.nav.restore = None;
+        self.assistant.open = false;
         self.panels[2] = true;
         self.linked.go = None;
         self.linked.target = Some(a.clone());
@@ -266,13 +267,16 @@ impl Workspace {
                 let pixels = (width * w.scale_factor()).round() as u32;
                 cx.defer(move |cx| {
                     let _ = weak.update(cx, |app, cx| {
-                        if app.id != id || app.preferences || !app.panels[2] {
+                        if app.active.as_ref().is_none_or(|doc| doc.id != id)
+                            || app.preferences
+                            || !app.panels[2]
+                        {
                             return;
                         }
                         if app.format == Format::Markdown || !app.images.is_empty() {
                             app.sync_scroll(width, cx);
                         }
-                        let doc = &app.active;
+                        let Some(doc) = &app.active else { return };
                         let top = -f32::from(doc.paper_scroll.offset().y);
                         let bottom = top + f32::from(doc.paper_scroll.bounds().size.height);
                         let starts = &doc.linked.tops;

@@ -1,10 +1,13 @@
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
 
+const APP_LOGO: &str = "branding/aurora-tex.svg";
+
 // Compile the selected upstream SVGs into the binary on all platforms.
 macro_rules! icons {
     ($($path:literal),* $(,)?) => {
         pub const ICONS: &[(&str,&[u8])] = &[
+            (APP_LOGO, include_bytes!("../packaging/aurora-tex.svg")),
             $(($path,include_bytes!(concat!("../assets/",$path,".svg"))),)*
         ];
     }
@@ -170,77 +173,118 @@ icons!(
     "math/152",
     "math/153",
     "math/154",
-    "lucide/info",
-    "lucide/heart",
-    "lucide/arrow-square-out",
-    "lucide/book-open",
-    "lucide/graduation-cap",
-    "lucide/presentation-chart",
-    "lucide/identification-card",
-    "lucide/article",
-    "lucide/flask",
-    "lucide/file",
-    "lucide/translate",
-    "lucide/lightbulb",
-    "lucide/arrows-left-right",
-    "lucide/file-text",
-    "lucide/x",
-    "lucide/equals",
-    "lucide/link-simple-break",
-    "lucide/link-simple",
-    "lucide/arrows-clockwise",
-    "lucide/warning-circle",
-    "lucide/tree-structure",
-    "lucide/arrows-in-simple",
-    "lucide/arrows-out-simple",
+    // Tabler Icons v3.63.0, outline set (MIT, assets/tabler/LICENSE).
+    "tabler/alert-circle",
+    "tabler/alert-triangle",
+    "tabler/arrow-left",
+    "tabler/arrow-right",
+    "tabler/arrows-maximize",
+    "tabler/arrows-minimize",
+    "tabler/article",
+    "tabler/blockquote",
+    "tabler/bold",
+    "tabler/book",
+    "tabler/bulb",
+    "tabler/check",
+    "tabler/chevron-down",
+    "tabler/chevron-left",
+    "tabler/chevron-right",
+    "tabler/chevron-up",
+    "tabler/circle-check",
+    "tabler/circle-x",
+    "tabler/code",
+    "tabler/copy",
+    "tabler/device-desktop",
+    "tabler/device-floppy",
+    "tabler/external-link",
+    "tabler/eye",
+    "tabler/eye-off",
+    "tabler/file",
+    "tabler/file-code",
+    "tabler/file-download",
+    "tabler/file-pencil",
+    "tabler/file-plus",
+    "tabler/file-text",
+    "tabler/file-type-pdf",
+    "tabler/flask",
+    "tabler/focus-2",
+    "tabler/folder-open",
+    "tabler/heart",
+    "tabler/id",
+    "tabler/indent-increase",
+    "tabler/info-circle",
+    "tabler/italic",
+    "tabler/language",
+    "tabler/layout-sidebar",
+    "tabler/layout-sidebar-right",
+    "tabler/letter-case",
+    "tabler/link",
+    "tabler/link-off",
+    "tabler/list-numbers",
+    "tabler/list-search",
+    "tabler/list-tree",
+    "tabler/loader-2",
+    "tabler/math-function",
+    "tabler/message-code",
+    "tabler/minus",
+    "tabler/moon",
+    "tabler/package",
+    "tabler/palette",
+    "tabler/photo",
+    "tabler/player-play",
+    "tabler/plus",
+    "tabler/presentation",
+    "tabler/prompt",
+    "tabler/refresh",
+    "tabler/replace",
+    "tabler/school",
+    "tabler/search",
+    "tabler/settings",
+    "tabler/sparkles",
+    "tabler/star",
+    "tabler/star-off",
+    "tabler/switch-horizontal",
+    "tabler/table",
+    "tabler/text-plus",
+    "tabler/trash",
+    "tabler/viewport-wide",
+    "tabler/world",
+    "tabler/x",
     "simple/markdown",
     "simple/typst",
     "simple/latex",
-    "lucide/file-plus",
-    "lucide/folder-open",
-    "lucide/floppy-disk",
-    "lucide/floppy-disk-back",
-    "lucide/sigma",
-    "lucide/magnifying-glass",
-    "lucide/sidebar",
-    "lucide/note-pencil",
-    "lucide/file-pdf",
-    "lucide/trash",
-    "lucide/circle-notch",
-    "lucide/play",
-    "lucide/file-arrow-down",
-    "lucide/gear-six",
-    "lucide/palette",
-    "lucide/text-aa",
-    "lucide/package",
-    "lucide/monitor",
-    "lucide/copy",
-    "lucide/check",
-    "lucide/caret-down",
-    "lucide/caret-up",
-    "lucide/minus",
-    "lucide/plus",
-    "lucide/caret-left",
-    "lucide/caret-right",
-    "lucide/arrow-left",
-    "lucide/check-circle",
-    "lucide/globe",
-    "lucide/text-indent",
-    "lucide/add-square",
-    "lucide/command",
-    "lucide/gallery",
-    "lucide/grid",
-    "lucide/code",
-    "lucide/quote",
-    "lucide/text-bold",
-    "lucide/text-italic",
-    "lucide/moon",
-    "lucide/fit-width"
 );
+
+pub fn app_logo() -> gpui::ImageSource {
+    // GPUI 0.2.2 converts SVG pixels to BGRA only in the resource loader.
+    gpui::ImageSource::Resource(gpui::Resource::Embedded(APP_LOGO.into()))
+}
 
 pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        // GPUI Component uses its own icon paths for find, replace and password fields.
+        if let Some(name) = path
+            .strip_prefix("icons/")
+            .and_then(|s| s.strip_suffix(".svg"))
+        {
+            let name = match name {
+                "case-sensitive" => "letter-case",
+                "close" => "x",
+                "panel-left" => "layout-sidebar",
+                "panel-right" => "layout-sidebar-right",
+                "triangle-alert" => "alert-triangle",
+                "loader" | "loader-circle" => "loader-2",
+                "info" => "info-circle",
+                name => name,
+            };
+            if let Some((_, bytes)) = ICONS
+                .iter()
+                .find(|(p, _)| p.strip_prefix("tabler/") == Some(name))
+            {
+                return Ok(Some(Cow::Borrowed(bytes)));
+            }
+        }
         if let Some((_, bytes)) = ICONS.iter().find(|(name, _)| *name == path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
@@ -255,5 +299,50 @@ impl AssetSource for Assets {
                 .map(|(key, _)| SharedString::from(*key)),
         );
         Ok(items)
+    }
+}
+
+#[gpui::test]
+fn welcome_logo_matches_packaged_colors(cx: &mut gpui::TestAppContext) {
+    use gpui::{Asset, ImageSource, ImgResourceLoader, Resource};
+    let rendered = cx.update(|cx| match app_logo() {
+        ImageSource::Image(image) => image.to_image_data(cx.svg_renderer()).unwrap(),
+        ImageSource::Resource(Resource::Embedded(name)) => {
+            // TestAppContext has no asset source. Check the bytes, then run the
+            // same GPUI resource decoder with the on-disk copy.
+            let path =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/aurora-tex.svg");
+            assert_eq!(
+                Assets.load(&name).unwrap().unwrap().as_ref(),
+                std::fs::read(&path).unwrap()
+            );
+            futures_lite::future::block_on(ImgResourceLoader::load(path.into(), cx)).unwrap()
+        }
+        _ => panic!("expected a bundled application icon"),
+    });
+    let width = rendered.size(0).width.0 as usize;
+    let pixel = |x: usize, y: usize| {
+        let i = ((y * width / 256) * width + x * width / 256) * 4;
+        let bgra = &rendered.as_bytes(0).unwrap()[i..i + 4];
+        [bgra[2], bgra[1], bgra[0], bgra[3]]
+    };
+    assert_eq!(pixel(193, 49), [0x7b, 0xee, 0xd7, 255], "mint star");
+    let [red, green, blue, _] = pixel(40, 40);
+    assert!(blue > green && green > red, "blue background");
+}
+
+#[test]
+fn built_in_editor_controls_use_the_workspace_icon_theme() {
+    for (widget, app) in [
+        ("icons/case-sensitive.svg", "tabler/letter-case"),
+        ("icons/replace.svg", "tabler/replace"),
+        ("icons/close.svg", "tabler/x"),
+        ("icons/eye.svg", "tabler/eye"),
+        ("icons/chevron-left.svg", "tabler/chevron-left"),
+        ("icons/circle-x.svg", "tabler/circle-x"),
+    ] {
+        let actual = Assets.load(widget).unwrap().unwrap();
+        let expected = Assets.load(app).unwrap().unwrap();
+        assert!(actual == expected, "{widget} should use {app}");
     }
 }

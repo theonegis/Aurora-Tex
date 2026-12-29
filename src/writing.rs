@@ -529,6 +529,9 @@ impl Workspace {
         let q = query.trim().to_lowercase();
         let mut items = Vec::new();
         let mut push = |label: &str, hint: &str, icon: &'static str, cmd: Command| {
+            if !self.command_available(cmd) {
+                return;
+            }
             if q.is_empty() || label.to_lowercase().contains(&q) || hint.to_lowercase().contains(&q)
             {
                 items.push(PaletteEntry {
@@ -543,103 +546,117 @@ impl Workspace {
         push(
             self.tr("新建文稿"),
             if mac { "⌘N" } else { "Ctrl+N" },
-            "lucide/file-plus",
+            "tabler/file-plus",
             NewMenu,
         );
         push(
             self.tr("打开文件"),
             if mac { "⌘O" } else { "Ctrl+O" },
-            "lucide/folder-open",
+            "tabler/folder-open",
             Open,
         );
+        if self.active.is_none() {
+            push(self.tr("打开文件夹"), "", "tabler/folder-open", Folder);
+        }
         push(
             self.tr("保存"),
             if mac { "⌘S" } else { "Ctrl+S" },
-            "lucide/floppy-disk",
+            "tabler/device-floppy",
             Save(false),
         );
         push(
             self.tr("导出 PDF"),
             if mac { "⇧⌘E" } else { "Ctrl+Shift+E" },
-            "lucide/file-arrow-down",
+            "tabler/file-download",
             Export,
         );
         push(
             self.tr("系统阅读器打开 PDF"),
             "",
-            "lucide/arrow-square-out",
+            "tabler/external-link",
             OpenExternalPdf,
         );
         push(
             self.tr("立即编译"),
             if mac { "⌘↵" } else { "Ctrl+Enter" },
-            "lucide/play",
+            "tabler/player-play",
             Build,
+        );
+        push(
+            self.tr("AI 写作"),
+            if mac { "⇧⌘I" } else { "Ctrl+Shift+I" },
+            "tabler/sparkles",
+            Ai(ai::Action::Toggle),
         );
         push(
             self.tr("专注写作"),
             "F8",
-            "lucide/arrows-out-simple",
+            "tabler/arrows-maximize",
             FocusMode,
         );
         push(
             self.tr("交换编辑与预览位置"),
             "",
-            "lucide/arrows-left-right",
+            "tabler/switch-horizontal",
             SwapPanes,
         );
-        push(self.tr("适配整页 / 宽度"), "", "lucide/fit-width", FitPage);
         push(
-            self.tr("恢复 100%"),
+            self.tr("适配整页 / 宽度"),
             "",
-            "lucide/magnifying-glass",
-            ResetZoom,
+            "tabler/viewport-wide",
+            FitPage,
         );
-        push(self.tr("插入表格"), "3×3", "lucide/grid", InsertTable(3, 3));
-        push(self.tr("插入图片"), "", "lucide/gallery", InsertImage);
-        push(self.tr("公式与符号"), "", "lucide/sigma", Math);
+        push(self.tr("恢复 100%"), "", "tabler/search", ResetZoom);
+        push(
+            self.tr("插入表格"),
+            "3×3",
+            "tabler/table",
+            InsertTable(3, 3),
+        );
+        push(self.tr("插入图片"), "", "tabler/photo", InsertImage);
+        push(self.tr("公式与符号"), "", "tabler/math-function", Math);
         push(
             self.tr("加粗"),
             if mac { "⌘B" } else { "Ctrl+B" },
-            "lucide/text-bold",
+            "tabler/bold",
             FormatInline(InlineFormat::Bold),
         );
         push(
             self.tr("斜体"),
             if mac { "⌘I" } else { "Ctrl+I" },
-            "lucide/text-italic",
+            "tabler/italic",
             FormatInline(InlineFormat::Italic),
         );
         push(
             self.tr("切换注释"),
             if mac { "⌘/" } else { "Ctrl+/" },
-            "lucide/code",
+            "tabler/message-code",
             FormatInline(InlineFormat::Comment),
         );
-        push(self.tr("字数统计"), "", "lucide/info", StatsPopover);
+        push(self.tr("字数统计"), "", "tabler/info-circle", StatsPopover);
         push(
             self.tr("项目搜索"),
             if mac { "⇧⌘F" } else { "Ctrl+Shift+F" },
-            "lucide/magnifying-glass",
+            "tabler/list-search",
             Tab(sidebar::Tab::Search),
         );
         push(
             self.tr("文献库"),
             "",
-            "lucide/book-open",
+            "tabler/book",
             Tab(sidebar::Tab::Library),
         );
         push(
             self.tr("编译问题"),
             "",
-            "lucide/warning-circle",
+            "tabler/alert-circle",
             Tab(sidebar::Tab::Issues),
         );
-        push(self.tr("切换护眼纸张"), "", "lucide/moon", ToggleEyeCare);
+        push(self.tr("切换护眼纸张"), "", "tabler/moon", ToggleEyeCare);
         push(
             self.tr("设置"),
             if mac { "⌘," } else { "Ctrl+," },
-            "lucide/gear-six",
+            "tabler/settings",
             Preferences,
         );
         for doc in self.documents() {
@@ -648,16 +665,16 @@ impl Workspace {
                 push(
                     &name,
                     self.tr("切换标签"),
-                    "lucide/file-text",
+                    "tabler/file-text",
                     SelectDoc(doc.id),
                 );
             }
         }
-        for h in &self.headings {
+        for h in self.active.iter().flat_map(|doc| &doc.headings) {
             push(
                 &h.title,
                 &format!("{} {}", self.tr("行"), h.line + 1),
-                "lucide/tree-structure",
+                "tabler/list-tree",
                 Jump(h.line),
             );
         }
@@ -692,6 +709,12 @@ impl Workspace {
         let mut bar = row()
             .id("selection-format-bar")
             .debug_selector(|| "selection-format-bar".into())
+            // A click must reach this bar without moving the caret underneath it.
+            .occlude()
+            .on_mouse_down(MouseButton::Left, |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+            })
             .absolute()
             .top(px(8.))
             .right(px(14.))
@@ -704,12 +727,12 @@ impl Workspace {
             .border_color(rgba(if dark { 0xffffff22 } else { 0x00000018 }))
             .shadow_lg();
         for (i, (icon, tip, kind)) in [
-            ("lucide/text-bold", "加粗", InlineFormat::Bold),
-            ("lucide/text-italic", "斜体", InlineFormat::Italic),
-            ("lucide/code", "行内代码", InlineFormat::Code),
-            ("lucide/sigma", "行内公式", InlineFormat::Math),
-            ("lucide/link-simple", "超链接", InlineFormat::Link),
-            ("lucide/equals", "切换注释", InlineFormat::Comment),
+            ("tabler/bold", "加粗", InlineFormat::Bold),
+            ("tabler/italic", "斜体", InlineFormat::Italic),
+            ("tabler/code", "行内代码", InlineFormat::Code),
+            ("tabler/math-function", "行内公式", InlineFormat::Math),
+            ("tabler/link", "超链接", InlineFormat::Link),
+            ("tabler/message-code", "切换注释", InlineFormat::Comment),
         ]
         .into_iter()
         .enumerate()
@@ -725,7 +748,7 @@ impl Workspace {
                     .hover(move |v| v.bg(hover))
                     .active(move |v| v.bg(press))
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
-                    .child(glyph(icon, 14., self.icon_ink()))
+                    .child(glyph(icon, 16., self.icon_ink()))
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.handle(Command::FormatInline(kind), w, cx)
                     })),
@@ -733,6 +756,25 @@ impl Workspace {
         }
         bar = bar
             .child(div().w(px(1.)).h(px(14.)).mx(px(3.)).bg(self.line()))
+            .child(
+                row()
+                    .id("selection-ai")
+                    .debug_selector(|| "selection-ai".into())
+                    .size(px(24.))
+                    .rounded(px(6.))
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |v| v.bg(hover))
+                    .active(move |v| v.bg(press))
+                    .tooltip({
+                        let label = self.tr("AI 写作");
+                        move |w, cx| Tooltip::new(label).build(w, cx)
+                    })
+                    .child(glyph("tabler/sparkles", 17., self.settings.header_accent()))
+                    .on_click(cx.listener(|app, _, w, cx| {
+                        app.handle(Command::Ai(ai::Action::Open), w, cx)
+                    })),
+            )
             .child(
                 div()
                     .pr_1()
@@ -751,12 +793,12 @@ impl Workspace {
 
         let mut inline_row = row().gap(px(4.));
         for (i, (icon, label, kind)) in [
-            ("lucide/text-bold", "加粗", InlineFormat::Bold),
-            ("lucide/text-italic", "斜体", InlineFormat::Italic),
-            ("lucide/code", "代码", InlineFormat::Code),
-            ("lucide/sigma", "公式", InlineFormat::Math),
-            ("lucide/link-simple", "链接", InlineFormat::Link),
-            ("lucide/equals", "注释", InlineFormat::Comment),
+            ("tabler/bold", "加粗", InlineFormat::Bold),
+            ("tabler/italic", "斜体", InlineFormat::Italic),
+            ("tabler/code", "代码", InlineFormat::Code),
+            ("tabler/math-function", "公式", InlineFormat::Math),
+            ("tabler/link", "链接", InlineFormat::Link),
+            ("tabler/message-code", "注释", InlineFormat::Comment),
         ]
         .into_iter()
         .enumerate()
@@ -826,33 +868,33 @@ impl Workspace {
         let mut struct_grid = column().gap(px(4.));
         for (ri, pair) in [
             [
-                ("lucide/gallery", "插入图片", Command::InsertImage),
+                ("tabler/photo", "插入图片", Command::InsertImage),
                 (
-                    "lucide/sigma",
+                    "tabler/math-function",
                     "独立公式",
                     Command::InsertBlock(BlockSnippet::MathBlock),
                 ),
             ],
             [
                 (
-                    "lucide/code",
+                    "tabler/code",
                     "代码块",
                     Command::InsertBlock(BlockSnippet::CodeBlock),
                 ),
                 (
-                    "lucide/quote",
+                    "tabler/blockquote",
                     "引用块",
                     Command::InsertBlock(BlockSnippet::Quote),
                 ),
             ],
             [
                 (
-                    "lucide/tree-structure",
+                    "tabler/list-tree",
                     "无序列表",
                     Command::InsertBlock(BlockSnippet::BulletList),
                 ),
                 (
-                    "lucide/link-simple",
+                    "tabler/link",
                     "交叉引用",
                     Command::InsertBlock(BlockSnippet::CrossRef),
                 ),
@@ -1035,7 +1077,7 @@ impl Workspace {
                     .bg(self.well())
                     .border_1()
                     .border_color(self.line())
-                    .child(glyph("lucide/command", 16., self.muted_ink()))
+                    .child(glyph("tabler/prompt", 16., self.muted_ink()))
                     .child(div().flex_1().min_w_0().child(Input::new(&p.query))),
             )
             .child(list)
@@ -1097,25 +1139,31 @@ impl Workspace {
         let hover = self.hover_fill();
         let mut items = column().p_1().gap(px(2.)).min_w(px(176.));
         let rows: Vec<(&'static str, &'static str, bool, Command)> = vec![
-            ("lucide/note-pencil", "重命名", true, Command::Rename),
+            ("tabler/file-pencil", "重命名", true, Command::Rename),
             (
-                "lucide/copy",
+                "tabler/copy",
                 "复制路径",
                 has_path,
                 Command::CopyDocPath(menu.doc_id),
             ),
             (
-                "lucide/folder-open",
+                "tabler/folder-open",
                 "在访达中显示",
                 has_path,
                 Command::RevealDoc(menu.doc_id),
             ),
-            ("lucide/x", "关闭标签", true, Command::CloseDoc(menu.doc_id)),
+            ("tabler/x", "关闭标签", true, Command::CloseDoc(menu.doc_id)),
             (
-                "lucide/trash",
+                "tabler/trash",
                 "关闭其他标签",
                 has_others,
                 Command::CloseOtherDocs(menu.doc_id),
+            ),
+            (
+                "tabler/circle-x",
+                "关闭所有标签",
+                true,
+                Command::CloseAllDocs,
             ),
         ];
         for (i, (icon, label, enabled, cmd)) in rows.into_iter().enumerate() {

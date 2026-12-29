@@ -35,6 +35,13 @@ pub struct Navigation {
     ratio: Option<f32>,
     pub table_hover: (usize, usize),
 }
+impl Navigation {
+    pub fn clear_documents(&mut self) {
+        self.past.clear();
+        self.future.clear();
+        self.resizing = false;
+    }
+}
 impl Workspace {
     pub fn location(&self, cx: &App) -> Location {
         Location {
@@ -97,13 +104,14 @@ impl Workspace {
         }
     }
     pub fn focus_work_area(&self, w: &mut Window, cx: &App) {
-        if self.panels[1] {
-            self.editor.read(cx).focus_handle(cx).focus(w);
+        if let Some(doc) = self.active.as_ref().filter(|_| self.panels[1]) {
+            doc.editor.read(cx).focus_handle(cx).focus(w);
         } else {
             self.workspace_focus.focus(w);
         }
     }
     pub fn toggle_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.assistant.open = false;
         if let Some(layout) = self.nav.restore.take() {
             self.panels = layout;
         } else {
@@ -292,7 +300,7 @@ impl Workspace {
     // Single-pane writing keeps the full viewport. Split panes use the same
     // gutter for the outer margin, sidebar gap and draggable divider.
     pub fn inset(&self) -> f32 {
-        if self.panels[0] || (self.panels[1] && self.panels[2]) {
+        if self.panels[0] || (self.panels[1] && (self.panels[2] || self.assistant.open)) {
             GUTTER
         } else {
             0.
@@ -328,7 +336,7 @@ impl Workspace {
         if !self.panels[1] {
             return 0.;
         }
-        if !self.panels[2] {
+        if !self.panels[2] && !self.assistant.open {
             return available;
         }
         let space = available - GUTTER;
@@ -402,8 +410,12 @@ impl Workspace {
                 v.child(self.pane(self.sidebar(cx)).mr(px(GUTTER)))
             });
         let source = self.pane(source);
-        let preview = self.pane(preview);
-        let content = match (self.panels[1], self.panels[2]) {
+        let preview = self.pane(if self.assistant.open {
+            self.ai_panel(cx)
+        } else {
+            preview
+        });
+        let content = match (self.panels[1], self.panels[2] || self.assistant.open) {
             (true, true) if self.nav.reversed => content
                 .child(preview)
                 .child(self.divider_bar(cx))
@@ -416,7 +428,9 @@ impl Workspace {
             (true, false) => content.child(source),
             _ => content,
         };
-        content.child(self.scroll_probe(width, cx))
+        content.when(!self.assistant.open, |v| {
+            v.child(self.scroll_probe(width, cx))
+        })
     }
 }
 
@@ -431,7 +445,7 @@ mod tests {
         cx.update(crate::bind_workspace_keys);
         let mut view = None;
         let (_, cx) = cx.add_window_view(|w, cx| {
-            let app = cx.new(|cx| Workspace::new(w, cx));
+            let app = cx.new(|cx| Workspace::with_markdown(w, cx));
             view = Some(app.clone());
             Root::new(app, w, cx)
         });
@@ -485,7 +499,13 @@ mod tests {
         cx.run_until_parked();
         let menu_item = cx.debug_bounds("new-md").unwrap().center();
         cx.simulate_click(menu_item, Default::default());
-        cx.update(|_, cx| assert_eq!(view.read(cx).id, 1));
+        cx.update(|w, cx| {
+            let app = view.read(cx);
+            assert_eq!(app.id, 2);
+            app.editor
+                .clone()
+                .update(cx, |e, cx| e.set_value("one\ntwo\nthree", w, cx));
+        });
         cx.simulate_keystrokes(if cfg!(target_os = "macos") {
             "cmd-l"
         } else {
@@ -499,14 +519,14 @@ mod tests {
                 assert_eq!(app.editor.read(cx).cursor_position().line, 2);
                 app.handle(Command::New(Format::Typst), w, cx);
                 app.handle(Command::History(false), w, cx);
-                assert_eq!(app.id, 1);
+                assert_eq!(app.id, 2);
                 assert_eq!(app.editor.read(cx).cursor_position().line, 2);
                 app.handle(Command::History(false), w, cx);
                 assert_eq!(app.editor.read(cx).cursor_position().line, 0);
                 app.handle(Command::History(true), w, cx);
                 assert_eq!(app.editor.read(cx).cursor_position().line, 2);
                 app.handle(Command::History(true), w, cx);
-                assert_eq!(app.id, 2);
+                assert_eq!(app.id, 3);
                 app.handle(Command::Prompt(false), w, cx);
             })
         });
@@ -557,8 +577,8 @@ impl Workspace {
             .cursor_pointer()
             .hover(move |v| v.bg(hover))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .child(header::glyph("lucide/package", 18., self.icon_ink()))
-            .child(header::glyph("lucide/caret-down", 13., self.icon_ink()))
+            .child(header::glyph("tabler/package", 18., self.icon_ink()))
+            .child(header::glyph("tabler/chevron-down", 13., self.icon_ink()))
             .on_click(cx.listener(|app, e: &ClickEvent, w, cx| {
                 app.handle(Command::Engines(e.position().x), w, cx)
             }))
@@ -592,7 +612,7 @@ impl Workspace {
                     .child(spacer())
                     .when(engine == self.latex_engine, |v| {
                         v.child(header::glyph(
-                            "lucide/check",
+                            "tabler/check",
                             15.,
                             self.settings.header_accent(),
                         ))

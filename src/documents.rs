@@ -7,6 +7,7 @@ pub fn indent(settings: &Settings) -> TabSize {
     }
 }
 pub struct Document {
+    pub assistant: ai::Assistant,
     pub id: usize,
     pub headings: Vec<project::Heading>,
     pub issues: Vec<issues::Issue>,
@@ -45,6 +46,7 @@ impl Document {
     ) -> Self {
         let (editor, subscription) = Workspace::input(w, cx, saved.clone(), format, id, settings);
         Self {
+            assistant: ai::Assistant::new(w, cx),
             id,
             headings: project::headings(format, &saved),
             issues: vec![],
@@ -80,14 +82,7 @@ impl Document {
             .as_deref()
             .and_then(Path::file_name)
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| {
-                format!(
-                    "{} {}.{}",
-                    app.tr("未命名"),
-                    self.id.max(1),
-                    self.format.info().1
-                )
-            })
+            .unwrap_or_else(|| format!("{} {}.{}", app.tr("未命名"), self.id, self.format.info().1))
     }
     pub fn invalidate(&mut self) {
         self.timer = None;
@@ -113,20 +108,28 @@ impl Document {
                 == rfd::MessageDialogResult::Yes
     }
 }
+// Document-only commands and views are dispatched only when a tab is active.
 impl std::ops::Deref for Workspace {
     type Target = Document;
     fn deref(&self) -> &Document {
-        &self.active
+        self.active.as_ref().expect("document context")
     }
 }
 impl std::ops::DerefMut for Workspace {
     fn deref_mut(&mut self) -> &mut Document {
-        &mut self.active
+        self.active.as_mut().expect("document context")
     }
 }
 impl Workspace {
     pub fn documents(&self) -> impl Iterator<Item = &Document> {
-        std::iter::once(&self.active).chain(&self.others)
+        self.active.iter().chain(&self.others)
+    }
+    pub fn activate_new(&mut self, doc: Document, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(previous) = self.active.replace(doc) {
+            self.others.push(previous);
+        }
+        self.empty_status.clear();
+        self.focus_document(w, cx);
     }
     pub fn document_at(&self, path: &Path) -> Option<usize> {
         self.documents()
@@ -135,12 +138,15 @@ impl Workspace {
     }
     // Timers and build completions belong to the originating tab, including after a switch.
     pub fn for_document(&mut self, id: usize, callback: impl FnOnce(&mut Self, bool)) {
-        if self.id == id {
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        if active.id == id {
             callback(self, true);
         } else if let Some(i) = self.others.iter().position(|d| d.id == id) {
-            std::mem::swap(&mut self.active, &mut self.others[i]);
+            std::mem::swap(active, &mut self.others[i]);
             callback(self, false);
-            std::mem::swap(&mut self.active, &mut self.others[i]);
+            std::mem::swap(self.active.as_mut().unwrap(), &mut self.others[i]);
         }
     }
     pub fn refresh_format(&mut self, format: Format, reset: bool, cx: &mut Context<Self>) {
@@ -176,6 +182,9 @@ impl Workspace {
         cx.notify();
     }
     pub fn cycle(&mut self, step: isize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.others.is_empty() {
+            return;
+        }
         let mut ids = self.documents().map(|d| d.id).collect::<Vec<_>>();
         ids.sort_unstable();
         let i = ids.binary_search(&self.id).unwrap();
@@ -186,8 +195,14 @@ impl Workspace {
         );
     }
     pub fn select_doc(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(i) = self.others.iter().position(|d| d.id == id) {
-            std::mem::swap(&mut self.active, &mut self.others[i]);
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        if active.id != id {
+            let Some(other) = self.others.iter_mut().find(|d| d.id == id) else {
+                return;
+            };
+            std::mem::swap(active, other);
         }
         self.focus_document(w, cx);
     }
@@ -199,30 +214,45 @@ impl Workspace {
             store.forget(id);
         }
         if id == self.id {
-            if let Some(i) = self
+            let nearest = self
                 .others
                 .iter()
                 .enumerate()
                 .min_by_key(|(_, d)| d.id.abs_diff(id))
-                .map(|(i, _)| i)
-            {
-                self.active = self.others.remove(i);
-            } else {
-                self.active = Document::new(
-                    self.next_id,
-                    None,
-                    Format::Markdown,
-                    String::new(),
-                    w,
-                    &self.settings,
-                    cx,
-                );
-                self.next_id += 1;
-                self.build(cx);
+                .map(|(i, _)| i);
+            self.active = nearest.map(|i| self.others.remove(i));
+            if self.active.is_none() {
+                self.show_empty_workspace(w, cx);
+                return;
             }
+        } else {
+            self.others.retain(|d| d.id != id);
         }
-        self.others.retain(|d| d.id != id);
         self.focus_document(w, cx);
+    }
+    pub fn close_all_docs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        // Check all unsaved buffers before discarding any tabs or recovery snapshots.
+        if self.confirm_exit(cx) {
+            self.active = None;
+            self.others.clear();
+            self.show_empty_workspace(w, cx);
+        }
+    }
+    fn show_empty_workspace(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.rename = None;
+        self.nav.clear_documents();
+        if let Some(layout) = self.nav.restore.take() {
+            self.panels = layout;
+        }
+        self.detail.clear(cx);
+        self.search.clear();
+        self.tab = if self.project.folder.is_some() {
+            Tab::Files
+        } else {
+            Tab::Outline
+        };
+        self.dismiss(w, cx);
+        cx.notify();
     }
     pub fn install_draft(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.settings, self.draft.clone());
@@ -232,7 +262,7 @@ impl Workspace {
         if self.settings.english != old.english {
             crate::macos::menus(self.settings.english, cx);
         }
-        for doc in std::iter::once(&mut self.active).chain(&mut self.others) {
+        for doc in self.active.iter_mut().chain(&mut self.others) {
             doc.linked.last_reset();
             let s = &self.settings;
             doc.editor.update(cx, |input, cx| {
@@ -250,7 +280,9 @@ impl Workspace {
             self.refresh_format(Format::Typst, true, cx);
         }
         if old.markdown_template != self.settings.markdown_template {
-            for d in std::iter::once(&mut self.active)
+            for d in self
+                .active
+                .iter_mut()
                 .chain(&mut self.others)
                 .filter(|d| d.format == Format::Markdown)
             {
@@ -268,6 +300,128 @@ mod tests {
     use crate::{issues, Command, Format, Root, Tab, Workspace};
     use gpui::{AppContext, TestAppContext};
     use std::fs;
+
+    #[gpui::test]
+    fn empty_start_close_and_reopen(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        cx.update(crate::bind_workspace_keys);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        let empty = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|w, cx| {
+                let app = view.read(cx);
+                assert_eq!(app.documents().count(), 0);
+                assert!(app.workspace_focus.is_focused(w));
+                assert!(app.confirm_exit(cx));
+            });
+            assert!(cx.debug_bounds("empty-workspace").is_some());
+        };
+        empty(cx);
+        assert!(cx.debug_bounds("document-strip").is_none());
+        assert!(cx.debug_bounds("editor-body").is_none());
+        assert!(cx.debug_bounds("paper-scroll").is_none());
+        let key = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        for k in ["w", "s", "enter", "shift-i", "l", "b"] {
+            cx.simulate_keystrokes(&format!("{key}-{k}"));
+        }
+        cx.simulate_keystrokes("ctrl-tab ctrl-shift-tab f8");
+        empty(cx);
+        cx.simulate_keystrokes(&format!("{key}-k"));
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(view.read(cx).palette.is_some()));
+        cx.simulate_keystrokes("escape");
+        empty(cx);
+        cx.simulate_keystrokes(&format!("{key}-n"));
+        cx.run_until_parked();
+        let new_md = cx.debug_bounds("new-md").unwrap().center();
+        cx.simulate_click(new_md, Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert_eq!(app.documents().count(), 1);
+            assert_eq!(app.id, 1);
+            assert!(app.editor.read(cx).value().is_empty());
+        });
+        cx.simulate_keystrokes(&format!("{key}-w"));
+        empty(cx);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("笔记.md");
+        fs::write(&path, "# 内容").unwrap();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.handle(Command::Preferences, w, cx);
+                app.install_draft(w, cx);
+                app.handle(Command::Preferences, w, cx);
+                app.open(path, w, cx).unwrap();
+                assert_eq!(app.id, 2);
+                assert_eq!(app.editor.read(cx).value().as_str(), "# 内容");
+                app.handle(Command::New(Format::Markdown), w, cx);
+                app.handle(Command::CloseDoc(2), w, cx);
+                assert_eq!(app.id, 3);
+                app.handle(Command::CloseDoc(3), w, cx);
+                app.for_document(3, |_, _| panic!("callback for a closed tab"));
+            })
+        });
+        empty(cx);
+        let start = cx.debug_bounds("start-new").unwrap().center();
+        cx.simulate_click(start, Default::default());
+        cx.run_until_parked();
+        let new_md = cx.debug_bounds("new-md").unwrap().center();
+        cx.simulate_click(new_md, Default::default());
+        cx.run_until_parked();
+        let close = cx.debug_bounds("close-doc-4").unwrap().center();
+        cx.simulate_click(close, Default::default());
+        empty(cx);
+    }
+
+    #[gpui::test]
+    fn close_all_while_compiling_keeps_project_available(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("note.md"), "# Project").unwrap();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.settings.typst_cli = None;
+                app.project = crate::project::Project::scan(dir.path().to_owned()).unwrap();
+                app.handle(Command::File(0), w, cx);
+                app.load(None, Format::Typst, "#missing()".into(), w, cx);
+                assert!(app.busy);
+                app.handle(Command::FocusMode, w, cx);
+                app.handle(Command::CloseAllDocs, w, cx);
+            })
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("sidebar-strip").is_some());
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                assert!(app.active.is_none() && app.others.is_empty());
+                assert!(app.tab == Tab::Files);
+                assert!(app.nav.restore.is_none());
+                app.handle(Command::File(0), w, cx);
+                assert_eq!(app.documents().count(), 1);
+                assert_eq!(app.editor.read(cx).value().as_str(), "# Project");
+                assert!(!app.can_navigate(false));
+            })
+        });
+    }
+
     #[gpui::test]
     fn editor_keys(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);

@@ -16,9 +16,9 @@ impl Settings {
         neighbor.h = (neighbor.h + 0.10).fract();
         let strength = if active { 1. } else { 0.32 };
         let (base, left, right) = if self.dark() {
-            (rgb(0x1f2026), 0.20, 0.11)
+            (rgb(0x1f2026), 0.14, 0.08)
         } else {
-            (rgb(0xf6f7fb), 0.16, 0.08)
+            (rgb(0xf6f7fb), 0.11, 0.06)
         };
         [
             base.blend(Rgba {
@@ -425,7 +425,8 @@ mod tests {
                     app.test_chrome = Some(chrome);
                     app.settings.english = true;
                     app.settings.ui_size = 18;
-                    app.active.format = crate::Format::Latex;
+                    app.settings.latex_auto = false;
+                    app.load(None, crate::Format::Latex, String::new(), w, cx);
                     app
                 });
                 Root::new(view, w, cx)

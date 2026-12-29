@@ -173,6 +173,9 @@ impl Workspace {
         }
         self.search.job = None;
         let results = self.search.results.take().unwrap();
+        if results.files.is_empty() {
+            return Ok(());
+        }
         for file in results.files {
             let updated = file.text.replace(&results.query, &replacement);
             let id = if let Some(id) = self.document_at(&file.path) {
@@ -181,7 +184,7 @@ impl Workspace {
                 let id = self.next_id;
                 self.next_id += 1;
                 let format = Format::detect(&file.path).unwrap();
-                self.others.push(Document::new(
+                let doc = Document::new(
                     id,
                     Some(file.path),
                     format,
@@ -189,7 +192,12 @@ impl Workspace {
                     w,
                     &self.settings,
                     cx,
-                ));
+                );
+                if self.active.is_none() {
+                    self.activate_new(doc, w, cx);
+                } else {
+                    self.others.push(doc);
+                }
                 id
             };
             self.for_document(id, |app, _| {
@@ -214,7 +222,7 @@ impl Workspace {
                 row()
                     .child(self.tr("项目搜索"))
                     .child(spacer())
-                    .child(self.icon("lucide/folder-open", "打开文件夹", Command::Folder, cx)),
+                    .child(self.icon("tabler/folder-open", "打开文件夹", Command::Folder, cx)),
             )
             .child(
                 div()
@@ -358,6 +366,52 @@ mod tests {
     use crate::{project::Project, Root, Workspace};
     use gpui::{AppContext, TestAppContext};
     use std::fs;
+
+    #[gpui::test]
+    fn replace_without_open_tabs(cx: &mut TestAppContext) {
+        use crate::{Command, Tab};
+        cx.update(gpui_component::init);
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("one.md"), "before").unwrap();
+        fs::write(dir.path().join("two.md"), "before").unwrap();
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.project = Project::scan(dir.path().to_owned()).unwrap();
+                app.handle(Command::Tab(Tab::Search), w, cx);
+                app.search
+                    .query
+                    .update(cx, |e, cx| e.set_value("before", w, cx));
+                app.search
+                    .replacement
+                    .update(cx, |e, cx| e.set_value("after", w, cx));
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| view.update(cx, |app, cx| app.handle(Command::SearchProject, w, cx)));
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                assert_eq!(app.documents().count(), 0);
+                app.handle(Command::ReplaceAll, w, cx);
+                assert_eq!(app.documents().count(), 2);
+                for doc in app.documents() {
+                    assert!(doc.review && doc.dirty(cx));
+                    assert_eq!(doc.editor.read(cx).value().as_str(), "after");
+                    assert_eq!(
+                        fs::read_to_string(doc.path.as_ref().unwrap()).unwrap(),
+                        "before"
+                    );
+                }
+            })
+        });
+    }
 
     #[gpui::test]
     fn staged_project_edits(cx: &mut TestAppContext) {

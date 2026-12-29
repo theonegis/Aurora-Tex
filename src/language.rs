@@ -5,6 +5,77 @@ impl Workspace {
             return key;
         }
         match key {
+            "AI 写作" => "AI writing",
+            "AI 写作  ⇧⌘I" => "AI writing  ⇧⌘I",
+            "AI 写作  Ctrl+Shift+I" => "AI writing  Ctrl+Shift+I",
+            "AI 设置" => "AI settings",
+            "收起 AI 写作" => "Hide AI writing",
+            "模型服务" => "Model provider",
+            "正在生成修改建议…" => "Generating suggestions…",
+            "连接本机模型或填写云端 API Key，即可对比原文和改稿。" => "Connect a local model or enter an API key to compare edits with your original.",
+            "配置模型" => "Set up a model",
+            "润色" => "Polish",
+            "校对" => "Proofread",
+            "精简" => "Shorten",
+            "仅纠正拼写、语法和标点错误。" => "Correct spelling, grammar and punctuation only.",
+            "删去冗余表达，保留论据和结论。" => "Remove redundancy while keeping the evidence and conclusions.",
+            "润色行文，保留原意和学术术语。" => "Polish the writing while preserving the meaning and technical terms.",
+            "修改要求" => "Instructions",
+            "发送选区" => "Send selection",
+            "发送全文" => "Send document",
+            "仅发送选中文字和修改要求。接受前不会更改文稿。" => "Only the selection and instructions will be sent. Changes require your approval.",
+            "将发送当前文稿全文和修改要求。可先在编辑器中选择一段文字。" => "This sends the full document and instructions. Select text in the editor to limit the scope.",
+            "差异" => "Diff",
+            "原文" => "Original",
+            "AI 改稿" => "AI draft",
+            "待审" => "Pending",
+            "原文行" => "Original line",
+            "上一处" => "Previous change",
+            "下一处" => "Next change",
+            "全部拒绝" => "Reject all",
+            "全部接受" => "Accept all",
+            "接受" => "Accept",
+            "拒绝" => "Reject",
+            "＋ AI 改稿" => "+ AI draft",
+            "− 原文" => "− Original",
+            "删除此处" => "Delete this text",
+            "在此插入" => "Insert here",
+            "服务地址" => "Base URL",
+            "填写基础地址，例如 http://127.0.0.1:11434/v1。应用会追加 /chat/completions。" => "Enter a base URL such as http://127.0.0.1:11434/v1. AuroraTex appends /chat/completions.",
+            "模型名称" => "Model ID",
+            "使用服务提供的模型 ID。本机模型需先在 Ollama 或 LM Studio 中启动。" => "Use your provider’s model ID. Start local models in Ollama or LM Studio first.",
+            "点击应用后，将移除此地址的密钥。" => "Apply to remove the key for this URL.",
+            "本机服务可留空。密钥按地址保存在系统钥匙串中，留空保留原密钥。" => "Optional for local models. Keys are saved per URL in your system keychain. Leave blank to keep the current key.",
+            "移除密钥" => "Remove key",
+            "OpenAI 兼容服务" => "OpenAI-compatible service",
+            "仅点击发送时才会提交修改要求和选区或全文。请确认服务可信。" => "Only Send submits instructions and text. Use a provider you trust.",
+            "请等待钥匙串操作完成。" => "Wait for the keychain update to finish.",
+            "正在更新系统钥匙串…" => "Updating system keychain…",
+            "已移除此地址的 API Key。" => "API key removed for this URL.",
+            "API Key 已保存到系统钥匙串。" => "API key saved in the system keychain.",
+            "移除失败，请检查系统钥匙串。" => "Could not remove the key. Check your system keychain.",
+            "钥匙串不可用，API Key 仅本次运行有效。" => "Keychain unavailable. The API key is valid for this session only.",
+            "请在 AI 设置中填写此地址的 API Key。" => "Enter the API key for this URL in AI settings.",
+            "请输入 HTTPS 服务地址或本机 HTTP 地址，不含密钥、参数或片段。" => "Use HTTPS or local HTTP without credentials, query parameters or fragments.",
+            "未收到有效改稿，请检查模型和服务地址。" => "No valid revision returned. Check the model and base URL.",
+            "回复不完整，请缩小选区后重试。" => "Incomplete response. Retry with a smaller selection.",
+            "无法初始化网络连接。" => "Could not initialize the network client.",
+            "请求超时，请缩小选区或稍后重试。" => "Request timed out. Select less text or try later.",
+            "连接失败，请检查服务地址和模型服务是否已启动。" => "Connection failed. Check the URL and make sure the server is running.",
+            "请求过多或额度不足，请稍后重试。" => "Rate or quota limit reached. Try again later.",
+            "服务拒绝了请求，请检查地址、模型名称和输入长度。" => "Request rejected. Check the URL, model ID and input length.",
+            "回复过长，请缩小选区。" => "Response too long. Select less text.",
+            "文稿已变化。请拒绝剩余建议，再重新生成。" => "The document changed. Reject remaining suggestions and try again.",
+            "请先完成输入法选词。" => "Finish composing text first.",
+            "已取消请求。" => "Request cancelled.",
+            "请先设置模型名称。" => "Set a model ID first.",
+            "请输入修改要求。" => "Enter instructions.",
+            "选区已变化，请确认发送范围。" => "Selection changed. Check the scope before sending.",
+            "请先输入或选择需要修改的文字。" => "Enter or select text to edit first.",
+            "内容超过 128 KiB，请选择较短的段落。" => "Text exceeds 128 KiB. Select a shorter passage.",
+            "AI 未提出修改。" => "No changes suggested.",
+            "已接受修改，可撤销。请检查后手动保存。" => "Changes accepted. You can undo them. Save manually after review.",
+            "已拒绝待审修改。" => "Pending changes rejected.",
             "阅读预览"=>"Reading view",
             "经典书卷"=>"Classic",
             "简洁笔记"=>"Minimal",
@@ -136,6 +207,7 @@ impl Workspace {
             "跟随系统" => "System",
             "路径已复制" => "Path copied",
             "返回文稿" => "Back to document",
+            "返回" => "Back",
             "随 AuroraTex 安装，可离线排版。" => {
                 "Included with AuroraTex. Works offline."
             }
@@ -418,6 +490,7 @@ impl Workspace {
             "重命名" => "Rename",
             "在访达中显示" => "Reveal in file manager",
             "关闭其他标签" => "Close other tabs",
+            "关闭所有标签" => "Close all tabs",
             "打开文件" => "Open file",
             "立即编译" => "Build now",
             "专注写作" => "Focus mode",
@@ -427,7 +500,13 @@ impl Workspace {
         }
     }
     pub fn status_text(&self) -> String {
-        let text = self.status.lines().next().unwrap_or_default();
+        let text = self
+            .active
+            .as_ref()
+            .map_or(&self.empty_status, |doc| &doc.status)
+            .lines()
+            .next()
+            .unwrap_or_default();
         if self.style_settings().english {
             if text.starts_with("编译失败 · ") {
                 return self.tr(text.trim_start_matches("编译失败 · ")).into();
@@ -450,7 +529,7 @@ impl Workspace {
             if let Some(path) = text.strip_prefix("主文件 · ") {
                 return format!("Main file · {path}");
             }
-            if let Some(out) = &self.preview {
+            if let Some(out) = self.active.as_ref().and_then(|doc| doc.preview.as_ref()) {
                 if text.ends_with(" 页") {
                     return format!("{} · {} pages", self.tr(&out.engine), self.images.len());
                 }

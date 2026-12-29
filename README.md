@@ -6,11 +6,13 @@
 
 ## 开始写作
 
+直接启动 AuroraTex 时，窗口默认没有打开的文稿。可以新建文稿、打开文件或打开文件夹。关闭最后一个标签后，窗口会回到空工作区。右键点击标签并选择「关闭所有标签」可以一次关闭全部文稿。若有未保存的修改，应用会逐一询问，取消后保留所有标签。
+
 按 Ctrl+K（macOS 为 ⌘K）打开命令面板。
 
 点击工具栏的「新建文稿」选择格式和模板，或直接打开 UTF-8 文稿。鼠标悬停在图标上可查看操作名称和快捷键。
 
-主工具栏分为三个区域。左侧是文件、编译和导出，中间依次是编辑位置导航、查找与替换、转到行、公式与符号，右侧是布局、专注写作和设置。高亮的布局按钮表示当前可见的面板。点击另一个工具可直接切换弹窗，再点当前按钮或按 Esc 收起。公式面板使用 LaTeX 默认的 Computer Modern 排版样张，鼠标悬停可查看将插入的内容。样张随软件安装，无需本机安装 TeX。
+主工具栏分为三个区域。左侧是文件、编译和导出，中间按导航、查找与定位、公式与插入、AI 与命令分组，右侧是布局、专注写作和设置。窗口较窄时自动收起中央按钮的辅助文字。高亮的布局按钮表示当前可见的面板。点击另一个工具可直接切换弹窗，再点当前按钮或按 Esc 收起。公式面板使用 LaTeX 默认的 Computer Modern 排版样张，鼠标悬停可查看将插入的内容。样张随软件安装，无需本机安装 TeX。
 
 - Markdown 边输入边排版，阅读预览随窗口宽度和字号重排，仅手动选择「导出 PDF」并确认位置后生成 A4 PDF。
 - Typst 在打开或新建时自动排版，停笔 400 毫秒后更新预览。编辑过程中保留上次的页面，最新排版完成后可导出 PDF。
@@ -27,6 +29,25 @@
 Markdown 和 Typst 可以离线使用，无需另装 Typst、Pandoc 或 TeX。当前 Markdown 预览显示图片的替代文字，HTML 按文本显示。Typst 项目以当前文稿目录为根目录，建议先保存再引用本地资源。
 
 LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开设置可以查看检测到的安装目录、程序路径与可用引擎。普通文稿连续排版两遍，文献处理流程见下文。所有 LaTeX 编译均关闭 shell escape。已保存的文稿将临时文件放入文稿同级的 `build/auroratex-文件名.tex/`，工具栏的垃圾桶按钮只清理当前文稿的编译文件，保留其他内容。未保存的文稿使用系统临时目录。安装 Poppler 的 `pdftocairo` 或 `pdftoppm` 可在窗口内预览 LaTeX，缺少预览工具时仍可导出 PDF。请只编译可信来源的文稿。
+
+## AI 写作与修改审阅
+
+打开「设置 → AI 写作」，选择服务地址，填写模型 ID 和所需的 API Key，点击「应用」。AI 为可选功能，默认不会发送文稿。AuroraTex 通过 OpenAI 兼容的 Chat Completions 接口连接模型，基础地址后会自动追加 `/chat/completions`。
+
+| 服务 | 基础地址 | 准备工作 |
+| --- | --- | --- |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) | `http://127.0.0.1:11434/v1` | 启动本机服务，填写 `ollama list` 中已安装的模型名 |
+| [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | `http://127.0.0.1:1234/v1` | 加载模型，开启本地服务器，填写服务器显示的模型 ID |
+| [OpenAI](https://developers.openai.com/api/reference/resources/chat) 或兼容服务 | `https://api.openai.com/v1` 或服务商提供的 HTTPS 基础地址 | 填写支持 Chat Completions 的模型 ID 和该服务的 API Key |
+
+本机服务允许留空密钥。API Key 按服务地址保存在系统钥匙串中，不写入 `preferences.json`。钥匙串不可用时，新密钥仅在本次运行有效。要删除密钥，请切换到对应地址，点击「移除密钥」后应用。切换地址会清空尚未提交的密钥输入框。
+
+1. 选中文字，点击浮栏中的星光按钮，或按 Ctrl+Shift+I（macOS 为 ⌘⇧I）。AI 面板临时占用预览区域。可以选择润色、校对、精简，也可以直接输入修改要求。
+2. 检查服务地址、模型和字符数。点击「发送选区」只提交所选源码、文稿格式和修改要求。没有选区时按钮显示「发送全文」，会提交当前标签的全部源码，包括未保存的内容和注释。每次最多 128 KiB 源码。其他标签、引用文件和项目目录不会随附发送。
+3. 在「差异」中用箭头切换改动，红色表示原文，绿色表示改稿。切换到「原文」或「AI 改稿」可查看本轮完整快照。可逐处接受或拒绝，「全部接受」和「全部拒绝」只处理尚未决定的改动。请留意公式、引用键和可能执行的排版命令。
+4. 接受前建议只存在内存中。接受后可用 Ctrl+Z 或 ⌘Z 撤销，批量接受可一次撤销。和项目替换一样，请检查排版后**手动保存**，保存后该标签恢复常规自动保存。原稿已变化时会阻止应用过期建议。
+
+按 Esc 或再次点击 AI 按钮恢复预览，切换标签后可继续之前的审阅。关闭标签或退出应用后，不保留未接受的建议。更多设计依据见[同类工具调研与审阅方案](docs/ai-review.md)。
 
 ## Markdown 阅读样式
 
@@ -118,6 +139,7 @@ LaTeX 使用系统 TeX 发行版，中文示例需要 XeLaTeX 和 ctex。打开�
 | 保存 / 另存为 | Ctrl+S / Ctrl+Shift+S | ⌘S / ⌘⇧S |
 | 下一个 / 上一个标签 | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
 | 项目搜索 | Ctrl+Shift+F | ⌘⇧F |
+| 展开或收起 AI 写作 | Ctrl+Shift+I | ⌘⇧I |
 | 在预览定位光标 | Ctrl+Shift+J | ⌘⇧J |
 | 转到行 | Ctrl+L | ⌘L |
 | 进入或退出专注写作 | F8 | F8 |
@@ -170,6 +192,6 @@ AuroraTex 采用 [PolyForm Noncommercial License 1.0.0](LICENSE)。商业使用�
 
 感谢 [FeatherTex](https://github.com/framrt/FeatherTex) 的作者和贡献者。AuroraTex 的源码编辑与预览分栏、编译和导出流程参考了 FeatherTex 的部分交互设计。AuroraTex 使用 GPUI 独立实现，界面与主题设计借鉴 AuroraPDF。
 
-工具栏和设置控件使用 [Lucide Icons](https://github.com/lucide-icons/lucide)（`stroke-width: 1.65`，[ISC 许可](assets/lucide/LICENSE)）。文稿类型标志来自 [Simple Icons](https://github.com/simple-icons/simple-icons) 14.2.0（[CC0](assets/simple/LICENSE)）。所选 SVG 编译进应用，运行时无需联网。
+工具栏分组和宽度适配参考了 [Oleafly](https://github.com/Oleafly/Oleafly)。应用操作图标使用 [Tabler Icons Outline 3.63.0](https://github.com/tabler/tabler-icons/tree/v3.63.0/icons/outline)（[MIT 许可](assets/tabler/LICENSE)）。文稿类型标志来自 [Simple Icons](https://github.com/simple-icons/simple-icons) 14.2.0（[CC0](assets/simple/LICENSE)）。所选 SVG 编译进应用，运行时无需联网。安装包同时保留 GPUI Component 随附图标的 [Lucide 许可](assets/lucide/LICENSE)。
 
 Linux 客户端窗口按钮复用 AuroraPDF 的实现及其 Colloid GTK 符号图标。Required Notice: Copyright (c) 2026 Zhenyu Tan. AuroraPDF was originally created by Zhenyu Tan (https://theonegis.github.io).

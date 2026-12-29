@@ -63,6 +63,13 @@ pub struct Detail {
 }
 
 impl Detail {
+    pub fn clear(&mut self, cx: &mut Context<Workspace>) {
+        for (_, image) in self.images.drain() {
+            cx.drop_image(image, None);
+        }
+        *self = Self::default();
+    }
+
     fn matches(&self, out: Option<&Arc<Output>>) -> bool {
         out.is_some_and(|out| self.source.as_ptr() == Arc::as_ptr(out))
     }

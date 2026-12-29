@@ -12,6 +12,7 @@ use gpui_component::tooltip::Tooltip;
 pub enum Category {
     Appearance,
     Editor,
+    Ai,
     Markdown,
     Typst,
     Latex,
@@ -20,12 +21,13 @@ pub enum Category {
 impl Category {
     fn info(self) -> (&'static str, &'static str) {
         match self {
-            Self::Appearance => ("外观", "lucide/palette"),
-            Self::Editor => ("编辑器", "lucide/text-aa"),
+            Self::Appearance => ("外观", "tabler/palette"),
+            Self::Editor => ("编辑器", "tabler/letter-case"),
+            Self::Ai => ("AI 写作", "tabler/sparkles"),
             Self::Markdown => ("Markdown", "simple/markdown"),
             Self::Typst => ("Typst", "simple/typst"),
             Self::Latex => ("LaTeX", "simple/latex"),
-            Self::About => ("关于 AuroraTex", "lucide/info"),
+            Self::About => ("关于 AuroraTex", "tabler/info-circle"),
         }
     }
 }
@@ -201,14 +203,14 @@ impl Workspace {
         self.joined(
             32.,
             [
-                key(0, "lucide/minus", minus),
+                key(0, "tabler/minus", minus),
                 row()
                     .id((id, 2usize))
                     .w(px(62.))
                     .justify_center()
                     .text_sm()
                     .child(value),
-                key(1, "lucide/plus", plus),
+                key(1, "tabler/plus", plus),
             ],
         )
     }
@@ -335,7 +337,7 @@ impl Workspace {
                             .child(self.tr(title))
                             .child(spacer())
                             .when(selected, |v| {
-                                v.child(glyph("lucide/check-circle", 17., accent))
+                                v.child(glyph("tabler/circle-check", 17., accent))
                             }),
                     )
                     .on_click(cx.listener(move |app, _, w, cx| {
@@ -366,7 +368,7 @@ impl Workspace {
                             .bg(rgb(color))
                             .justify_center()
                             .when(selected, |v| {
-                                v.child(glyph("lucide/check", 14., rgb(0xffffff)))
+                                v.child(glyph("tabler/check", 14., rgb(0xffffff)))
                             }),
                     )
                     .on_click(
@@ -386,7 +388,7 @@ impl Workspace {
                         row()
                             .px_4()
                             .py_3()
-                            .child(glyph("lucide/globe", 18., self.muted_ink()))
+                            .child(glyph("tabler/world", 18., self.muted_ink()))
                             .child(self.tr("界面语言"))
                             .child(spacer())
                             .child(self.segments(
@@ -438,9 +440,9 @@ impl Workspace {
             }))
             .child(glyph(
                 if open {
-                    "lucide/caret-up"
+                    "tabler/chevron-up"
                 } else {
-                    "lucide/caret-down"
+                    "tabler/chevron-down"
                 },
                 16.,
                 self.icon_ink(),
@@ -568,7 +570,7 @@ impl Workspace {
         }
         controls = controls.child(
             self.field("Tab 空格数", "")
-                .child(glyph("lucide/text-indent", 18., self.muted_ink()))
+                .child(glyph("tabler/indent-increase", 18., self.muted_ink()))
                 .child(self.stepper(
                     "spaces",
                     s.spaces.to_string(),
@@ -633,7 +635,7 @@ impl Workspace {
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .hover(move |v| v.bg(hover))
                     .child(div().flex_1().truncate().text_sm().child(value.clone()))
-                    .child(glyph("lucide/copy", 15., self.muted_ink()))
+                    .child(glyph("tabler/copy", 15., self.muted_ink()))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
                         app.settings_notice = Some("路径已复制".into());
@@ -659,14 +661,14 @@ impl Workspace {
         for (system, icon, title, version, description) in [
             (
                 false,
-                "lucide/package",
+                "tabler/package",
                 "内置 Typst",
                 system_typst::bundled_version(),
                 "随 AuroraTex 安装，可离线排版。",
             ),
             (
                 true,
-                "lucide/monitor",
+                "tabler/device-desktop",
                 "系统 Typst",
                 self.typst_version.clone(),
                 if self.typst_version.is_empty() {
@@ -814,7 +816,7 @@ impl Workspace {
                         row()
                             .flex_wrap()
                             .child(glyph(
-                                "lucide/check-circle",
+                                "tabler/circle-check",
                                 19.,
                                 rgb(if s.dark() { 0x72d5ad } else { 0x208465 }),
                             ))
@@ -855,6 +857,85 @@ impl Workspace {
                 ),
             )
     }
+    fn ai_page(&self, cx: &Context<Self>) -> Div {
+        use ai::Action::*;
+        let form = &self.ai_form;
+        let presets = row().flex_wrap().children(
+            [
+                ("Ollama", ai::OLLAMA),
+                ("LM Studio", ai::LM_STUDIO),
+                ("OpenAI", ai::OPENAI),
+            ]
+            .into_iter()
+            .map(|(name, url)| {
+                self.button(name, name, Command::Ai(Preset(url)), false, cx)
+                    .text_sm()
+            }),
+        );
+        let hint = |label| {
+            div()
+                .text_sm()
+                .text_color(self.muted_ink())
+                .child(self.tr(label))
+        };
+        let service = self
+            .block()
+            .p_4()
+            .gap_2()
+            .child(presets)
+            .child(div().mt_2().child(self.tr("服务地址")))
+            .child(Input::new(&form.url))
+            .child(hint(
+                "填写基础地址，例如 http://127.0.0.1:11434/v1。应用会追加 /chat/completions。",
+            ))
+            .child(div().mt_2().child(self.tr("模型名称")))
+            .child(Input::new(&form.model))
+            .child(hint(
+                "使用服务提供的模型 ID。本机模型需先在 Ollama 或 LM Studio 中启动。",
+            ));
+        let key = self
+            .block()
+            .p_4()
+            .gap_2()
+            .when(!form.forget, |v| {
+                v.child(Input::new(&form.key).mask_toggle())
+            })
+            .child(hint(if form.forget {
+                "点击应用后，将移除此地址的密钥。"
+            } else {
+                "本机服务可留空。密钥按地址保存在系统钥匙串中，留空保留原密钥。"
+            }))
+            .when(
+                self.settings.ai.has_key_for(&form.url.read(cx).value()),
+                |v| {
+                    v.child(
+                        row().child(
+                            self.button(
+                                "ai-delete-key",
+                                if form.forget {
+                                    "取消"
+                                } else {
+                                    "移除密钥"
+                                },
+                                Command::Ai(Forget),
+                                false,
+                                cx,
+                            )
+                            .text_sm(),
+                        ),
+                    )
+                },
+            );
+        column()
+            .gap_5()
+            .flex_shrink_0()
+            .child(self.section("OpenAI 兼容服务", service))
+            .child(self.section("API Key", key))
+            .child(hint(
+                "仅点击发送时才会提交修改要求和选区或全文。请确认服务可信。",
+            ))
+    }
+
     pub fn settings_panel(&self, cx: &Context<Self>) -> impl IntoElement {
         let s = &self.draft;
         let mut nav = column()
@@ -870,6 +951,7 @@ impl Workspace {
         for (i, cat) in [
             Category::Appearance,
             Category::Editor,
+            Category::Ai,
             Category::Markdown,
             Category::Typst,
             Category::Latex,
@@ -882,7 +964,7 @@ impl Workspace {
             if cat == Category::About {
                 nav = nav.child(div().h(px(1.)).my_2().bg(self.line()));
             }
-            if i == 0 || i == 2 {
+            if i == 0 || cat == Category::Markdown {
                 nav = nav.child(
                     div()
                         .mt(px(if i == 0 { 6. } else { 22. }))
@@ -927,6 +1009,7 @@ impl Workspace {
         let page = match self.category {
             Category::Appearance => self.appearance_page(cx),
             Category::Editor => self.editor_page(cx),
+            Category::Ai => self.ai_page(cx),
             Category::Markdown => self.markdown_page(cx),
             Category::Typst => self.typst_page(cx),
             Category::Latex => self.latex_page(cx),
@@ -1024,10 +1107,11 @@ mod tests {
         });
         for (name, page) in [
             ("nav-1", Category::Editor),
-            ("nav-2", Category::Markdown),
-            ("nav-3", Category::Typst),
-            ("nav-4", Category::Latex),
-            ("nav-5", Category::About),
+            ("nav-2", Category::Ai),
+            ("nav-3", Category::Markdown),
+            ("nav-4", Category::Typst),
+            ("nav-5", Category::Latex),
+            ("nav-6", Category::About),
         ] {
             let target = cx.debug_bounds(name).unwrap().center();
             cx.simulate_click(target, Default::default());
@@ -1189,7 +1273,7 @@ impl Workspace {
                                             .child(self.tr(t.name()))
                                             .child(spacer())
                                             .when(selected, |v| {
-                                                v.child(glyph("lucide/check", 16., accent))
+                                                v.child(glyph("tabler/check", 16., accent))
                                             }),
                                     )
                                     .child(

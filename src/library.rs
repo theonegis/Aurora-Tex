@@ -111,13 +111,10 @@ impl Workspace {
             .chain(&self.library.extra)
             .cloned()
             .collect::<BTreeSet<_>>();
-        let near = self
-            .path
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Path::to_owned);
+        let current = self.active.as_ref().and_then(|doc| doc.path.as_deref());
+        let near = current.and_then(Path::parent).map(Path::to_owned);
         let mut sources = self.project.files.clone();
-        if let Some(p) = self.project.target(self.path.as_deref()) {
+        if let Some(p) = self.project.target(current) {
             if let Some(dir) = p.parent() {
                 // Also follow local references in a nested library when no project is open.
                 let text = self
@@ -247,7 +244,7 @@ impl Workspace {
                 row()
                     .child(self.button("add-bib", "导入 .bib", Command::ImportBib, false, cx))
                     .child(spacer())
-                    .child(self.icon("lucide/arrows-clockwise", "刷新", Command::Reindex, cx)),
+                    .child(self.icon("tabler/refresh", "刷新", Command::Reindex, cx)),
             )
             .child(
                 div()
@@ -265,7 +262,7 @@ impl Workspace {
             )
             .child(
                 row()
-                    .child(glyph("lucide/book-open", 15., self.muted_ink()))
+                    .child(glyph("tabler/book", 15., self.muted_ink()))
                     .child(format!("{} · {count}", self.tr("文献"))),
             )
             .when(count > 100, |v| {

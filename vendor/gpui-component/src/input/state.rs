@@ -2252,6 +2252,20 @@ impl InputState {
         self.history.break_group();
     }
 
+    /// Replace one reviewed UTF-8 span as an independent undo step.
+    pub fn replace_bytes(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let range = self.range_to_utf16(&range);
+        self.history.break_group();
+        self.replace_text_in_range_silent(Some(range), text, window, cx);
+        self.history.break_group();
+    }
+
     pub fn scroll_vertical(&mut self, y: f32, cx: &mut Context<Self>) {
         let mut offset = self.scroll_handle.offset();
         offset.y = px(-y);

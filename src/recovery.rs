@@ -133,7 +133,15 @@ impl Workspace {
         let base = dirs::data_local_dir()
             .context("Recovery directory unavailable")?
             .join("AuroraTex/recovery");
-        let mut store = Store::open(&base)?;
+        self.start_recovery_in(&base, w, cx)
+    }
+    fn start_recovery_in(
+        &mut self,
+        base: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let mut store = Store::open(base)?;
         store.task = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             if this.update(cx, |app, cx| app.tick_storage(cx)).is_err() {
@@ -150,8 +158,7 @@ impl Workspace {
             doc.status = self.tr("已恢复草稿，请另存为").into();
             store.snapshot(&doc, &draft.text, self)?;
             self.next_id += 1;
-            self.others.push(doc);
-            self.select_doc(id, w, cx);
+            self.activate_new(doc, w, cx);
             Ok(())
         });
         self.recovery = Some(store);
@@ -226,6 +233,34 @@ mod tests {
     use std::fs;
 
     #[gpui::test]
+    fn only_recover_actual_drafts_into_an_empty_window(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let draft = super::Draft {
+            name: "草稿.tex".into(),
+            extension: "tex".into(),
+            text: "未保存的内容".into(),
+            original: None,
+        };
+        fs::write(store.file(1), serde_json::to_vec(&draft).unwrap()).unwrap();
+        drop(store);
+        cx.update(gpui_component::init);
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            app.update(cx, |app, cx| {
+                app.settings.latex_auto = true;
+                app.start_recovery_in(dir.path(), w, cx).unwrap();
+                assert_eq!(app.documents().count(), 1);
+                assert_eq!(app.recovered.as_ref(), Some(&draft.name));
+                assert_eq!(app.editor.read(cx).value().as_str(), draft.text);
+                assert!(app.dirty(cx) && !app.busy && app.timer.is_none());
+            });
+            Root::new(app, w, cx)
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
     fn timed_save_and_crash_recovery(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("稿.tex");
@@ -281,7 +316,7 @@ mod tests {
                         return true;
                     }
                     prompts += 1;
-                    doc.id == app.active.id
+                    doc.id == app.id
                 }));
                 assert_eq!(prompts, 2);
                 let observer = Store::open(&base).unwrap();

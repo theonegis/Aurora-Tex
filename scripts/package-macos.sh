@@ -18,6 +18,7 @@ contents="$stage/AuroraTex.app/Contents"
 mkdir -p "$contents"/{MacOS,Resources} dist
 install -m755 "$CARGO_TARGET_DIR/release/aurora-tex" "$contents/MacOS/aurora-tex"
 cp packaging/aurora-tex.icns LICENSE COMMERCIAL-LICENSE.md "$contents/Resources/"
+cp assets/tabler/LICENSE "$contents/Resources/Tabler-Icons-LICENSE"
 cp assets/lucide/LICENSE "$contents/Resources/Lucide-LICENSE"
 cp assets/simple/LICENSE "$contents/Resources/Simple-Icons-LICENSE"
 cat > "$contents/Info.plist" <<PLIST

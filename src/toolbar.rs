@@ -91,7 +91,6 @@ impl Workspace {
         use Command::*;
         let s = self.style_settings();
         let mac = cfg!(target_os = "macos");
-        let tex = self.format == Format::Latex;
         let width = workbench::content_width(w);
         let compact = width
             < if chrome == Chrome::Windows {
@@ -99,7 +98,9 @@ impl Workspace {
             } else {
                 1040.
             };
-        let cell = if compact { 28. } else { 31. };
+        // Leave draggable space on both sides even with Windows caption buttons.
+        let cell = if compact { 27. } else { 32. };
+        let roomy = width >= 1160.;
         let tool = |path, tip, cmd| self.icon(path, tip, cmd, cx).w(px(cell));
         let gap = px(if compact { 3. } else { 7. });
         let shell = |bar: Div| {
@@ -117,19 +118,63 @@ impl Workspace {
                 .pl(px(12.))
                 .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }));
             shell(
-                bar.child(tool("lucide/arrow-left", "返回文稿", Preferences))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.tr("设置")),
-                    )
+                bar.child(tool(
+                    "tabler/arrow-left",
+                    if self.active.is_some() {
+                        "返回文稿"
+                    } else {
+                        "返回"
+                    },
+                    Preferences,
+                ))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.tr("设置")),
+                )
+                .child(self.header_space(chrome, w, cx))
+                .child(
+                    self.button("apply", "应用", ApplySettings, true, cx)
+                        .debug_selector(|| "settings-apply".into())
+                        .text_sm()
+                        .h(px(30.)),
+                ),
+            )
+        } else if self.active.is_none() {
+            shell(
+                bar.pl(px(12.))
+                    .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }))
+                    .child(tool("tabler/file-plus", "新建文稿", NewMenu))
+                    .child(tool("tabler/folder-open", "打开文件", Open))
                     .child(self.header_space(chrome, w, cx))
-                    .child(
-                        self.button("apply", "应用", ApplySettings, true, cx)
-                            .debug_selector(|| "settings-apply".into())
-                            .text_sm()
-                            .h(px(30.)),
-                    ),
+                    .when(
+                        matches!(self.tab, sidebar::Tab::Files | sidebar::Tab::Search),
+                        |v| {
+                            v.child(tool(
+                                "tabler/layout-sidebar",
+                                "侧栏",
+                                Toggle(Panel::Sidebar),
+                            ))
+                        },
+                    )
+                    .child(tool(
+                        "tabler/prompt",
+                        if mac {
+                            "命令面板  ⌘K"
+                        } else {
+                            "命令面板  Ctrl+K"
+                        },
+                        CommandPalette,
+                    ))
+                    .child(tool(
+                        "tabler/settings",
+                        if mac {
+                            "设置  ⌘,"
+                        } else {
+                            "设置  Ctrl+,"
+                        },
+                        Preferences,
+                    )),
             )
         } else {
             let files = self
@@ -137,7 +182,7 @@ impl Workspace {
                     30.,
                     [
                         tool(
-                            "lucide/file-plus",
+                            "tabler/file-plus",
                             if mac {
                                 "新建文稿  ⌘N"
                             } else {
@@ -146,7 +191,7 @@ impl Workspace {
                             NewMenu,
                         ),
                         tool(
-                            "lucide/folder-open",
+                            "tabler/folder-open",
                             if mac {
                                 "打开  ⌘O"
                             } else {
@@ -155,7 +200,7 @@ impl Workspace {
                             Open,
                         ),
                         tool(
-                            "lucide/floppy-disk",
+                            "tabler/device-floppy",
                             if mac {
                                 "保存  ⌘S"
                             } else {
@@ -164,7 +209,7 @@ impl Workspace {
                             Save(false),
                         ),
                         tool(
-                            "lucide/floppy-disk-back",
+                            "tabler/file-pencil",
                             if mac {
                                 "另存为  ⇧⌘S"
                             } else {
@@ -178,16 +223,16 @@ impl Workspace {
             let history = self.tool_group(
                 30.,
                 [
-                    tool("lucide/caret-left", "上一个编辑位置", History(false)),
-                    tool("lucide/caret-right", "下一个编辑位置", History(true)),
+                    tool("tabler/arrow-left", "上一个编辑位置", History(false)),
+                    tool("tabler/arrow-right", "下一个编辑位置", History(true)),
                 ],
             );
-            let writing = self.tool_group(
+            let navigation = self.tool_group(
                 30.,
                 [
-                    tool("lucide/magnifying-glass", "查找与替换", Find),
+                    tool("tabler/search", "查找与替换", Find),
                     tool(
-                        "lucide/equals",
+                        "tabler/list-numbers",
                         if mac {
                             "转到行  ⌘L"
                         } else {
@@ -195,26 +240,61 @@ impl Workspace {
                         },
                         Prompt(false),
                     ),
-                    tool("lucide/sigma", "公式与符号", Math),
-                    tool("lucide/add-square", "插入与格式", InsertMenu),
+                ],
+            );
+            let writing = self.tool_group(
+                30.,
+                [
+                    tool("tabler/math-function", "公式与符号", Math),
+                    tool("tabler/text-plus", "插入与格式", InsertMenu),
+                ],
+            );
+            let actions = self.tool_group(
+                30.,
+                [
                     tool(
-                        "lucide/command",
+                        "tabler/sparkles",
+                        if mac {
+                            "AI 写作  ⇧⌘I"
+                        } else {
+                            "AI 写作  Ctrl+Shift+I"
+                        },
+                        Ai(ai::Action::Toggle),
+                    )
+                    .when(roomy, |v| {
+                        v.w(px(54.))
+                            .gap_1()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(s.header_accent())
+                            .child("AI")
+                    }),
+                    tool(
+                        "tabler/prompt",
                         if mac {
                             "命令面板  ⌘K"
                         } else {
                             "命令面板  Ctrl+K"
                         },
                         CommandPalette,
-                    ),
+                    )
+                    .when(roomy, |v| {
+                        v.w(px(if mac { 55. } else { 70. }))
+                            .gap_1()
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(self.icon_ink())
+                            .child(if mac { "⌘K" } else { "Ctrl+K" })
+                    }),
                 ],
             );
             let layout = self
                 .joined(
                     30.,
                     [
-                        tool("lucide/sidebar", "侧栏", Toggle(Panel::Sidebar)),
-                        tool("lucide/note-pencil", "编辑器", Toggle(Panel::Editor)),
-                        tool("lucide/file-pdf", "预览", Toggle(Panel::Preview)),
+                        tool("tabler/layout-sidebar", "侧栏", Toggle(Panel::Sidebar)),
+                        tool("tabler/file-code", "编辑器", Toggle(Panel::Editor)),
+                        tool("tabler/eye", "预览", Toggle(Panel::Preview)),
                     ],
                 )
                 .debug_selector(|| "layout-group".into());
@@ -222,12 +302,12 @@ impl Workspace {
             let arrange = self.tool_group(
                 30.,
                 [
-                    tool("lucide/arrows-left-right", "交换编辑与预览位置", SwapPanes),
+                    tool("tabler/switch-horizontal", "交换编辑与预览位置", SwapPanes),
                     tool(
                         if focus {
-                            "lucide/arrows-in-simple"
+                            "tabler/arrows-minimize"
                         } else {
-                            "lucide/arrows-out-simple"
+                            "tabler/arrows-maximize"
                         },
                         if focus {
                             "退出专注模式  F8"
@@ -241,9 +321,9 @@ impl Workspace {
             let build = self
                 .icon(
                     if self.busy {
-                        "lucide/circle-notch"
+                        "tabler/loader-2"
                     } else {
-                        "lucide/play"
+                        "tabler/player-play"
                     },
                     if mac {
                         "立即编译  ⌘Enter"
@@ -261,16 +341,16 @@ impl Workspace {
                     .flex_shrink_0()
                     .bg(rgba(if s.dark() { 0xffffff1c } else { 0x00000018 }))
             };
-            let export = tool("lucide/file-arrow-down", "导出 PDF", Export);
+            let export = tool("tabler/file-download", "导出 PDF", Export);
             // Equal flexible wings keep editing commands centered even when
             // the document format or the compositor's window controls change.
             let wing = || row().h_full().gap(gap).flex_1().min_w_0();
             let inset = || div().w(px(12.) - gap).flex_shrink_0();
             let bar = bar.gap_0();
             let left = wing().child(inset()).child(files).child(divider());
-            let left = if tex {
+            let left = if self.format == Format::Latex {
                 let mode = tool(
-                    "lucide/arrows-clockwise",
+                    "tabler/refresh",
                     if s.latex_auto {
                         "自动编译已开启，点击切换为手动"
                     } else {
@@ -279,7 +359,7 @@ impl Workspace {
                     Mode(!s.latex_auto),
                 );
                 left.child(self.joined(30., [self.engine_button(cx), mode, build]))
-                    .child(tool("lucide/trash", "清理当前文稿的 build 编译文件", Clean))
+                    .child(tool("tabler/trash", "清理当前文稿的 build 编译文件", Clean))
                     .child(divider())
             } else if self.format == Format::Typst {
                 left.child(build).child(divider())
@@ -292,19 +372,29 @@ impl Workspace {
             );
             let editing = row()
                 .debug_selector(|| "editing-group".into())
-                .h_full()
-                .gap(gap)
+                .h(px(36.))
+                .px(px(3.))
+                .gap(px(if compact { 2. } else { 5. }))
                 .flex_shrink_0()
+                .rounded(px(10.))
+                .bg(rgba(if s.dark() { 0x252528bc } else { 0xffffffad }))
+                .border_1()
+                .border_color(rgba(if s.dark() { 0xffffff1c } else { 0x00000015 }))
+                .shadow_xs()
                 .child(history)
                 .child(divider())
-                .child(writing);
+                .child(navigation)
+                .child(divider())
+                .child(writing)
+                .child(divider())
+                .child(actions);
             let right = wing()
                 .child(self.header_space(chrome, w, cx))
                 .child(layout)
                 .child(arrange)
                 .child(divider())
                 .child(tool(
-                    "lucide/gear-six",
+                    "tabler/settings",
                     if mac {
                         "设置  ⌘,"
                     } else {
@@ -359,7 +449,7 @@ impl Workspace {
         let pages = self.joined(
             28.,
             [
-                tool("lucide/caret-left", "上一页", Page(-1)),
+                tool("tabler/chevron-left", "上一页", Page(-1)),
                 readout(
                     "page-number",
                     "转到页",
@@ -370,29 +460,29 @@ impl Workspace {
                     },
                     Prompt(true),
                 ),
-                tool("lucide/caret-right", "下一页", Page(1)),
+                tool("tabler/chevron-right", "下一页", Page(1)),
             ],
         );
         let zoom = self.joined(
             28.,
             [
-                tool("lucide/minus", "缩小", Zoom(-10)),
+                tool("tabler/minus", "缩小", Zoom(-10)),
                 readout(
                     "actual-zoom",
                     "恢复 100%",
                     format!("{}%", self.zoom),
                     ResetZoom,
                 ),
-                tool("lucide/plus", "放大", Zoom(10)),
+                tool("tabler/plus", "放大", Zoom(10)),
             ],
         );
         let view_tools = {
-            let mut items = vec![tool("lucide/fit-width", "适配整页 / 宽度", FitPage)];
+            let mut items = vec![tool("tabler/viewport-wide", "适配整页 / 宽度", FitPage)];
             if self.style_settings().dark() && !compact {
-                items.push(tool("lucide/moon", "深色护眼纸张", ToggleEyeCare));
+                items.push(tool("tabler/moon", "深色护眼纸张", ToggleEyeCare));
             }
             items.push(tool(
-                "lucide/arrow-square-out",
+                "tabler/external-link",
                 "系统阅读器打开 PDF",
                 OpenExternalPdf,
             ));
@@ -417,9 +507,9 @@ impl Workspace {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(self.icon_ink())
                         .child(self.section_icon(if markdown {
-                            "lucide/book-open"
+                            "tabler/book"
                         } else {
-                            "lucide/file-pdf"
+                            "tabler/file-type-pdf"
                         }))
                         .child(if self.format == Format::Markdown {
                             self.tr("阅读预览")
@@ -436,9 +526,9 @@ impl Workspace {
                 let linked = self.settings.linked_scroll;
                 let sync = tool(
                     if linked {
-                        "lucide/link-simple"
+                        "tabler/link"
                     } else {
-                        "lucide/link-simple-break"
+                        "tabler/link-off"
                     },
                     if linked {
                         "关闭同步滚动"
@@ -448,7 +538,7 @@ impl Workspace {
                     QuickSync,
                 );
                 let reveal = tool(
-                    "lucide/note-pencil",
+                    "tabler/focus-2",
                     if markdown {
                         "定位到预览中的当前段落"
                     } else {
@@ -465,6 +555,41 @@ impl Workspace {
 mod tests {
     use crate::{bind_workspace_keys, settings::Appearance, Command, Format, Root, Workspace};
     use gpui::{px, size, AppContext, TestAppContext};
+
+    #[gpui::test]
+    fn writing_controls_keep_and_use_selection(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        cx.simulate_resize(size(px(940.), px(580.)));
+        let text = "湖泊研究";
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.load(None, Format::Markdown, text.into(), w, cx);
+                app.editor
+                    .update(cx, |e, cx| e.select_bytes(0.."湖泊".len(), w, cx));
+            });
+        });
+        cx.run_until_parked();
+        let start = cx.debug_bounds("selection-ai").unwrap();
+        cx.simulate_click(start.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let app = view.read(cx);
+            assert!(app.assistant.open);
+            assert_eq!(app.editor.read(cx).selected_byte_range(), 0.."湖泊".len());
+            assert_eq!(app.editor.read(cx).value().as_str(), text);
+        });
+        let ai = cx.debug_bounds("icon-tabler/sparkles").unwrap();
+        cx.simulate_click(ai.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(!view.read(cx).assistant.open));
+    }
 
     #[gpui::test]
     fn formula_categories_and_insertion(cx: &mut TestAppContext) {
@@ -541,13 +666,21 @@ mod tests {
         for width in [940., 1260.] {
             cx.simulate_resize(size(px(width), px(650.)));
             cx.run_until_parked();
-            let find = cx.debug_bounds("icon-lucide/magnifying-glass").unwrap();
-            let jump = cx.debug_bounds("icon-lucide/equals").unwrap();
-            let math = cx.debug_bounds("icon-lucide/sigma").unwrap();
+            let find = cx.debug_bounds("icon-tabler/search").unwrap();
+            let jump = cx.debug_bounds("icon-tabler/list-numbers").unwrap();
+            let math = cx.debug_bounds("icon-tabler/math-function").unwrap();
             assert!(find.right() <= jump.left() && jump.right() <= math.left());
+            let insert = cx.debug_bounds("icon-tabler/text-plus").unwrap();
+            let ai = cx.debug_bounds("icon-tabler/sparkles").unwrap();
+            let command = cx.debug_bounds("icon-tabler/prompt").unwrap();
+            assert!(math.right() <= insert.left() && insert.right() < ai.left());
+            assert!(ai.right() <= command.left());
+            if width > 1200. {
+                assert!(ai.size.width > math.size.width && command.size.width > math.size.width);
+            }
             let layout = cx.debug_bounds("layout-group").unwrap();
             let edit = cx.debug_bounds("editing-group").unwrap();
-            let export = cx.debug_bounds("icon-lucide/file-arrow-down").unwrap();
+            let export = cx.debug_bounds("icon-tabler/file-download").unwrap();
             assert!(
                 (edit.center().x - px(width / 2.)).abs() <= px(1.),
                 "{edit:?}"
@@ -587,7 +720,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|_, cx| assert!(view.read(cx).new_menu));
         for (button, expected) in [
-            ("icon-lucide/sigma", (true, false)),
+            ("icon-tabler/math-function", (true, false)),
             ("engine-choice", (false, true)),
             ("engine-choice", (false, false)),
         ] {

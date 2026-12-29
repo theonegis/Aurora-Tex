@@ -81,8 +81,8 @@ impl Workspace {
         if let Some((input, _)) = &self.rename {
             return r
                 .child(div().flex_1().min_w_0().child(Input::new(input)))
-                .child(self.icon("lucide/check", "确认改名", Command::CommitName, cx))
-                .child(self.icon("lucide/x", "取消", Command::CancelName, cx));
+                .child(self.icon("tabler/check", "确认改名", Command::CommitName, cx))
+                .child(self.icon("tabler/x", "取消", Command::CancelName, cx));
         }
         let close_tip = self.tr("关闭标签");
         let mut docs: Vec<_> = self.documents().collect();
@@ -187,7 +187,7 @@ impl Workspace {
                             .cursor_pointer()
                             .hover(move |b| b.bg(hover))
                             .active(move |b| b.bg(press))
-                            .child(glyph("lucide/x", 13., self.muted_ink()))
+                            .child(glyph("tabler/x", 13., self.muted_ink()))
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.handle(Command::CloseDoc(id), w, cx)
                             })),
@@ -209,7 +209,7 @@ impl Workspace {
                     let tip = self.tr("新建文稿");
                     move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
                 })
-                .child(glyph("lucide/plus", 16., self.icon_ink()))
+                .child(glyph("tabler/plus", 16., self.icon_ink()))
                 .on_click(cx.listener(|app, e: &ClickEvent, w, cx| {
                     app.handle(Command::NewMenu, w, cx);
                     if app.new_menu {
@@ -246,14 +246,15 @@ impl Workspace {
         let tabs = self.joined(
             28.,
             [
-                (Tab::Outline, "目录", "lucide/tree-structure"),
-                (Tab::Files, "文件", "lucide/folder-open"),
-                (Tab::Search, "搜索", "lucide/magnifying-glass"),
-                (Tab::Library, "文献", "lucide/book-open"),
-                (Tab::Issues, "问题", "lucide/warning-circle"),
+                (Tab::Outline, "目录", "tabler/list-tree"),
+                (Tab::Files, "文件", "tabler/folder-open"),
+                (Tab::Search, "搜索", "tabler/search"),
+                (Tab::Library, "文献", "tabler/book"),
+                (Tab::Issues, "问题", "tabler/alert-circle"),
             ]
             .into_iter()
             .enumerate()
+            .filter(|(_, (kind, _, _))| self.command_available(Command::Tab(*kind)))
             .map(|(i, (kind, label, icon))| {
                 let selected = kind == self.tab;
                 let ink = if selected {
@@ -285,15 +286,19 @@ impl Workspace {
                         let tip = self.tr(label);
                         move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)
                     })
-                    .when(kind == Tab::Issues && !self.issues.is_empty(), |v| {
-                        v.child(div().size(px(6.)).rounded_full().bg(rgb(
-                            if self.preview.is_some() {
-                                0xff9500
-                            } else {
-                                0xff3b30
-                            },
-                        )))
-                    })
+                    .when(
+                        kind == Tab::Issues
+                            && self.active.as_ref().is_some_and(|d| !d.issues.is_empty()),
+                        |v| {
+                            v.child(div().size(px(6.)).rounded_full().bg(rgb(
+                                if self.preview.is_some() {
+                                    0xff9500
+                                } else {
+                                    0xff3b30
+                                },
+                            )))
+                        },
+                    )
                     .on_click(
                         cx.listener(move |app, _, w, cx| app.handle(Command::Tab(kind), w, cx)),
                     )
@@ -322,7 +327,7 @@ impl Workspace {
                         .px_3()
                         .pt_3()
                         .pb_1()
-                        .child(self.section_icon("lucide/tree-structure"))
+                        .child(self.section_icon("tabler/list-tree"))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -338,7 +343,7 @@ impl Workspace {
                 );
                 if self.headings.is_empty() {
                     list = list.child(empty(
-                        "lucide/file-text",
+                        "tabler/file-text",
                         "添加章节标题后，目录会自动更新。",
                     ));
                 }
@@ -389,12 +394,12 @@ impl Workspace {
                         .child(self.button("folder", "选择文件夹", Command::Folder, false, cx))
                         .child(spacer())
                         .child(self.icon(
-                            "lucide/file-plus",
+                            "tabler/file-plus",
                             "新建项目文件",
                             Command::NewProjectFile,
                             cx,
                         ))
-                        .child(self.icon("lucide/arrows-clockwise", "刷新", Command::Refresh, cx)),
+                        .child(self.icon("tabler/refresh", "刷新", Command::Refresh, cx)),
                 );
                 if let Some(root) = &self.project.folder {
                     pane = pane.child(
@@ -411,7 +416,7 @@ impl Workspace {
                             ),
                     );
                     if self.project.files.is_empty() {
-                        list = list.child(empty("lucide/file-text", "此目录没有支持的文稿"));
+                        list = list.child(empty("tabler/file-text", "此目录没有支持的文稿"));
                     }
                     for (i, path) in self.project.files.iter().enumerate() {
                         let format = Format::detect(path).unwrap();
@@ -433,7 +438,8 @@ impl Workspace {
                                 .gap_1()
                                 .px_1()
                                 .when_else(
-                                    self.path.as_ref() == Some(path),
+                                    self.active.as_ref().and_then(|d| d.path.as_ref())
+                                        == Some(path),
                                     |r| r.bg(tint),
                                     |r| r.hover(move |d| d.bg(hover)),
                                 )
@@ -474,9 +480,9 @@ impl Workspace {
                                             })
                                             .child(glyph(
                                                 if pinned {
-                                                    "icons/star.svg"
+                                                    "tabler/star"
                                                 } else {
-                                                    "icons/star-off.svg"
+                                                    "tabler/star-off"
                                                 },
                                                 16.,
                                                 if pinned { accent } else { self.icon_ink() },
@@ -490,7 +496,7 @@ impl Workspace {
                     }
                 } else {
                     list = list.child(empty(
-                        "lucide/folder-open",
+                        "tabler/folder-open",
                         "选择项目目录后，点击星标指定 LaTeX 主文件。",
                     ));
                 }
@@ -507,7 +513,7 @@ impl Workspace {
                             .child(format!("{} {}", self.issues.len(), self.tr("项问题")))
                             .child(spacer())
                             .child(self.icon(
-                                "lucide/copy",
+                                "tabler/copy",
                                 "复制问题日志",
                                 Command::CopyIssues,
                                 cx,
@@ -515,7 +521,7 @@ impl Workspace {
                     );
                 }
                 if self.issues.is_empty() {
-                    list = list.child(empty("lucide/check-circle", "暂无编译问题"));
+                    list = list.child(empty("tabler/circle-check", "暂无编译问题"));
                 }
                 for (i, item) in self.issues.iter().enumerate() {
                     let file = item
@@ -546,7 +552,7 @@ impl Workspace {
                             .hover(move |d| d.bg(hover).border_color(accent))
                             .child(
                                 row()
-                                    .child(glyph("lucide/warning-circle", 16., issue_color))
+                                    .child(glyph("tabler/alert-circle", 16., issue_color))
                                     .child(
                                         div()
                                             .font_weight(FontWeight::BOLD)

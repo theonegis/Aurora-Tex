@@ -18,63 +18,63 @@ const ALL: &[Template] = &[
     Template {
         title: ["空白文稿", "Blank"],
         detail: ["基础结构", "Minimal setup"],
-        icon: "lucide/file",
+        icon: "tabler/file",
         latex: include_str!("../templates/blank.tex"),
         typst: Some(include_str!("../templates/blank.typ")),
     },
     Template {
         title: ["入门示例", "Example"],
         detail: ["湖泊观测与公式", "Lake observations"],
-        icon: "lucide/lightbulb",
+        icon: "tabler/bulb",
         latex: include_str!("../examples/paper.tex"),
         typst: Some(include_str!("../examples/paper.typ")),
     },
     Template {
         title: ["学术论文", "Article"],
         detail: ["摘要与公式引用", "Abstract and equations"],
-        icon: "lucide/article",
+        icon: "tabler/article",
         latex: include_str!("../templates/article.tex"),
         typst: Some(include_str!("../templates/article.typ")),
     },
     Template {
         title: ["实验报告", "Lab report"],
         detail: ["步骤与数据表格", "Methods and data"],
-        icon: "lucide/flask",
+        icon: "tabler/flask",
         latex: include_str!("../templates/report.tex"),
         typst: Some(include_str!("../templates/report.typ")),
     },
     Template {
         title: ["演示文稿", "Slides"],
         detail: ["16∶9 · 三页", "16∶9 · Three slides"],
-        icon: "lucide/presentation-chart",
+        icon: "tabler/presentation",
         latex: include_str!("../templates/slides.tex"),
         typst: Some(include_str!("../templates/slides.typ")),
     },
     Template {
         title: ["个人简历", "Résumé"],
         detail: ["教育与项目经历", "Education and work"],
-        icon: "lucide/identification-card",
+        icon: "tabler/id",
         latex: include_str!("../templates/cv.tex"),
         typst: Some(include_str!("../templates/cv.typ")),
     },
     Template {
         title: ["中文通用文稿", "Chinese article"],
         detail: ["小四号 · 首行缩进", "Indented paragraphs"],
-        icon: "lucide/translate",
+        icon: "tabler/language",
         latex: include_str!("../templates/chinese.tex"),
         typst: None,
     },
     Template {
         title: ["中文学位论文", "Chinese thesis"],
         detail: ["封面与双语摘要", "Bilingual abstract"],
-        icon: "lucide/graduation-cap",
+        icon: "tabler/school",
         latex: include_str!("../templates/thesis.tex"),
         typst: None,
     },
     Template {
         title: ["中文书籍", "Chinese book"],
         detail: ["A5 · 双面章节", "A5 · Two-sided"],
-        icon: "lucide/book-open",
+        icon: "tabler/book",
         latex: include_str!("../templates/book.tex"),
         typst: None,
     },
@@ -147,7 +147,7 @@ impl Workspace {
                     .child(f.info().0)
                     .child(spacer())
                     .when(!markdown, |v| {
-                        v.child(glyph("lucide/caret-right", 14., self.muted_ink()))
+                        v.child(glyph("tabler/chevron-right", 14., self.muted_ink()))
                     })
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.handle(

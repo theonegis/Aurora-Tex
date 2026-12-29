@@ -59,6 +59,7 @@ pub enum Appearance {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
+    pub ai: crate::ai::Config,
     pub theme: usize,
     pub appearance: Appearance,
     pub mica: bool,
@@ -87,6 +88,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            ai: Default::default(),
             theme: 4,
             appearance: Appearance::System,
             mica: true,

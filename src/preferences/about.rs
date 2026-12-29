@@ -77,7 +77,7 @@ impl Workspace {
                 .when_some(url, |v, url: String| {
                     v.cursor_pointer()
                         .text_color(accent)
-                        .child(glyph("lucide/arrow-square-out", 13., accent))
+                        .child(glyph("tabler/external-link", 13., accent))
                         .on_click(move |_, _, cx| cx.open_url(&url))
                 });
             info = info.child(
@@ -112,7 +112,7 @@ impl Workspace {
                         .cursor_pointer()
                         .text_color(accent)
                         .child(self.tr("查看许可证"))
-                        .child(glyph("lucide/caret-right", 14., accent))
+                        .child(glyph("tabler/chevron-right", 14., accent))
                         .on_click(cx.listener(|app, _, _, cx| {
                             app.about_detail = Some(AboutDetail::License);
                             cx.notify();
@@ -157,7 +157,7 @@ impl Workspace {
             .gap_3()
             .p_4()
             .child(
-                row().child(glyph("lucide/heart", 19., accent)).child(
+                row().child(glyph("tabler/heart", 19., accent)).child(
                     div()
                         .text_size(px(16.))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -215,7 +215,7 @@ impl Workspace {
                             .cursor_pointer()
                             .bg(self.well())
                             .hover(move |v| v.bg(hover))
-                            .child(glyph("lucide/x", 16., self.icon_ink()))
+                            .child(glyph("tabler/x", 16., self.icon_ink()))
                             .on_click(close),
                     ),
             )

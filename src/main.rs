@@ -1,4 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod ai;
 mod anchors;
 mod completion;
 mod documents;
@@ -65,6 +66,7 @@ actions!(
         RevealPdf,
         FocusWriting,
         CommandPalette,
+        ToggleAssistant,
         ToggleBold,
         ToggleItalic,
         ToggleCode,
@@ -104,6 +106,7 @@ enum Family {
 }
 #[derive(Clone, Copy)]
 enum Command {
+    Ai(ai::Action),
     New(Format),
     Templates(Format),
     FromTemplate(Format, usize),
@@ -182,11 +185,13 @@ enum Command {
     CopyIssues,
     TabContext(usize, Point<Pixels>),
     CloseOtherDocs(usize),
+    CloseAllDocs,
     CopyDocPath(usize),
     RevealDoc(usize),
 }
 struct Workspace {
-    active: Document,
+    active: Option<Document>,
+    empty_status: String,
     nav: workbench::Navigation,
     others: Vec<Document>,
     next_id: usize,
@@ -211,6 +216,7 @@ struct Workspace {
     rename: Option<(Entity<InputState>, Subscription)>,
     settings: Settings,
     draft: Settings,
+    ai_form: ai::Form,
     fonts: Vec<String>,
     font_list: Option<Family>,
     category: preferences::Category,
@@ -288,9 +294,6 @@ impl Workspace {
         fonts.sort();
         fonts.dedup();
         fonts.insert(0, String::new());
-        let format = Format::Markdown;
-        let saved = format.info().2.to_string();
-
         let distributions = engine::distributions();
         let delay_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -311,7 +314,8 @@ impl Workspace {
             recovery: None,
             interval_input,
             nav: Default::default(),
-            active: Document::new(0, None, format, saved, window, &settings, cx),
+            active: None,
+            empty_status: String::new(),
             others: vec![],
             next_id: 1,
             tab_scroll: ScrollHandle::new(),
@@ -334,6 +338,7 @@ impl Workspace {
             panels: [true, true, true],
             rename: None,
             draft: settings.clone(),
+            ai_form: ai::Form::new(&settings.ai, window, cx),
             settings,
             fonts,
             font_list: None,
@@ -354,14 +359,24 @@ impl Workspace {
             .filter(|p| p.is_file() && Format::detect(p).is_some())
         {
             if let Err(e) = app.open(path, window, cx) {
-                app.status = e.to_string();
+                app.set_status(e.to_string());
             }
         }
-        if app.id == 0 {
-            app.build(cx);
-        }
-        app.editor.read(cx).focus_handle(cx).focus(window);
+        app.focus_work_area(window, cx);
         app
+    }
+    #[cfg(test)]
+    fn with_markdown(w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut app = Self::new(w, cx);
+        app.load(None, Format::Markdown, "# Title\n\nParagraph".into(), w, cx);
+        app
+    }
+    fn set_status(&mut self, message: String) {
+        if let Some(doc) = &mut self.active {
+            doc.status = message;
+        } else {
+            self.empty_status = message;
+        }
     }
     fn schedule(&mut self, cx: &mut Context<Self>) {
         self.timer = None;
@@ -401,11 +416,7 @@ impl Workspace {
         let id = self.next_id;
         self.next_id += 1;
         let doc = Document::new(id, path, format, text, w, &self.settings, cx);
-        let old = std::mem::replace(&mut self.active, doc);
-        if old.id != 0 || old.dirty(cx) || old.path.is_some() {
-            self.others.push(old);
-        }
-        self.focus_document(w, cx);
+        self.activate_new(doc, w, cx);
         if format != Format::Latex || self.settings.latex_auto {
             self.build(cx);
         }
@@ -600,19 +611,69 @@ impl Workspace {
         })
         .detach();
     }
+    // Shared by keyboard shortcuts, native menus and the command palette.
+    fn command_available(&self, cmd: Command) -> bool {
+        use Command::*;
+        self.active.is_some()
+            || matches!(
+                cmd,
+                NewMenu
+                    | New(_)
+                    | Templates(_)
+                    | FromTemplate(..)
+                    | Open
+                    | Folder
+                    | File(_)
+                    | NewProjectFile
+                    | RevealFile(_)
+                    | Master(_)
+                    | Refresh
+                    | Tab(sidebar::Tab::Files | sidebar::Tab::Search)
+                    | Toggle(Panel::Sidebar)
+                    | SearchProject
+                    | ReplaceAll
+                    | Match(..)
+                    | CommandPalette
+                    | PaletteSubmit
+                    | Preferences
+                    | Category(_)
+                    | ApplySettings
+                    | Appearance(_)
+                    | Theme(_)
+                    | MarkdownTemplate(_)
+                    | Size(..)
+                    | FontList(_)
+                    | Font(..)
+                    | Autosave
+                    | Lines
+                    | Wrap
+                    | Guides
+                    | Spaces(_)
+                    | Language(_)
+                    | Typst(_)
+                    | BrowseTypst
+                    | LinkedScroll
+                    | Mode(_)
+                    | Ai(ai::Action::Configure | ai::Action::Preset(_) | ai::Action::Forget)
+            )
+    }
     fn handle(&mut self, cmd: Command, w: &mut Window, cx: &mut Context<Self>) {
-        let before = matches!(
-            cmd,
-            Command::Match(..)
-                | Command::File(_)
-                | Command::SelectDoc(_)
-                | Command::Issue(_)
-                | Command::Jump(_)
-                | Command::SubmitJump
-                | Command::Open
-                | Command::New(_)
-                | Command::FromTemplate(..)
-        )
+        if !self.command_available(cmd) {
+            return;
+        }
+        let before = (self.active.is_some()
+            && matches!(
+                cmd,
+                Command::Match(..)
+                    | Command::File(_)
+                    | Command::SelectDoc(_)
+                    | Command::Issue(_)
+                    | Command::Jump(_)
+                    | Command::SubmitJump
+                    | Command::Open
+                    | Command::New(_)
+                    | Command::FromTemplate(..)
+            ))
         .then(|| self.location(cx));
         self.about_detail = None;
         let was_open = self.preferences;
@@ -621,13 +682,14 @@ impl Workspace {
             if self.preferences {
                 self.settings_notice = Some(format!("{e:#}"));
             } else {
-                self.status = format!("{e:#}");
+                self.set_status(format!("{e:#}"));
             }
         }
         if let Some(previous) = before {
             self.remember(previous, cx);
         }
         if was_open && !self.preferences {
+            self.ai_form.clear_key(w, cx);
             self.settings.apply(cx);
         }
         cx.notify();
@@ -655,6 +717,7 @@ impl Workspace {
             return Ok(());
         }
         match cmd {
+            Ai(action) => self.handle_ai(action, w, cx),
             History(forward) => self.navigate(forward, w, cx),
             FocusMode => self.toggle_focus(w, cx),
             SwapPanes => self.nav.reversed = !self.nav.reversed,
@@ -664,8 +727,7 @@ impl Workspace {
             Reveal => self.reveal_pdf(cx)?,
             QuickSync => {
                 self.settings.linked_scroll = !self.settings.linked_scroll;
-                self.active.linked.last_reset();
-                for doc in &mut self.others {
+                for doc in self.active.iter_mut().chain(&mut self.others) {
                     doc.linked.last_reset();
                 }
                 self.settings.save()?;
@@ -673,6 +735,7 @@ impl Workspace {
             LinkedScroll => self.draft.linked_scroll = !self.draft.linked_scroll,
             SelectDoc(id) => self.select_doc(id, w, cx),
             CloseDoc(id) => self.close_doc(id, w, cx),
+            CloseAllDocs => self.close_all_docs(w, cx),
             Autosave => self.draft.autosave = !self.draft.autosave,
             Lines => self.draft.line_numbers = !self.draft.line_numbers,
             Wrap => self.draft.wrap = !self.draft.wrap,
@@ -831,13 +894,26 @@ impl Workspace {
                     w.on_next_frame(search);
                 }
             }
+            Toggle(Panel::Preview) if self.assistant.open => {
+                self.assistant.open = false;
+                self.panels[2] = true;
+                self.nav.restore = None;
+                self.focus_work_area(w, cx);
+            }
             Toggle(panel) => {
                 self.nav.restore = None;
                 self.preferences = false;
+                if self.active.is_none()
+                    && !matches!(self.tab, sidebar::Tab::Files | sidebar::Tab::Search)
+                {
+                    self.tab = sidebar::Tab::Files;
+                    self.panels[0] = true;
+                    return Ok(());
+                }
                 let index = panel as usize;
                 if index == 0 || !self.panels[index] || self.panels[1] && self.panels[2] {
                     self.panels[index] = !self.panels[index];
-                    if index == 1 {
+                    if index == 1 || self.active.is_none() {
                         self.focus_work_area(w, cx);
                     }
                 } else {
@@ -864,7 +940,11 @@ impl Workspace {
                     self.project = project::Project::scan(folder)?;
                     self.search.clear();
                     self.refresh_format(Format::Latex, true, cx);
-                    self.status = format!("项目中有 {} 份文稿", self.project.files.len());
+                    if self.active.is_none() {
+                        self.tab = sidebar::Tab::Files;
+                        self.panels[0] = true;
+                    }
+                    self.set_status(format!("项目中有 {} 份文稿", self.project.files.len()));
                 }
             }
             Refresh => {
@@ -876,7 +956,7 @@ impl Workspace {
             }
             File(i) => {
                 if let Some(p) = self.project.files.get(i).cloned() {
-                    if self.path.as_ref() != Some(&p) {
+                    if self.active.as_ref().and_then(|d| d.path.as_ref()) != Some(&p) {
                         self.open(p, w, cx)?;
                     }
                 }
@@ -893,12 +973,13 @@ impl Workspace {
                         Some(p)
                     };
                     self.refresh_format(Format::Latex, true, cx);
-                    self.status = self
-                        .project
-                        .master
-                        .as_ref()
-                        .map(|p| format!("主文件 · {}", p.display()))
-                        .unwrap_or_else(|| "已取消主文件".into());
+                    self.set_status(
+                        self.project
+                            .master
+                            .as_ref()
+                            .map(|p| format!("主文件 · {}", p.display()))
+                            .unwrap_or_else(|| "已取消主文件".into()),
+                    );
                 }
             }
             Jump(line) => self.jump(line, w, cx),
@@ -985,8 +1066,10 @@ impl Workspace {
                     anyhow::bail!("请输入 1 到 3600 秒");
                 };
                 self.draft.delay = delay;
+                let key_edit = self.read_ai_settings(cx)?;
                 self.draft.save()?;
                 self.install_draft(w, cx);
+                self.apply_ai_key(key_edit, w, cx);
             }
             Clean => {
                 anyhow::ensure!(
@@ -1033,7 +1116,7 @@ impl Workspace {
                 }
             }
             New(f) => {
-                self.load(None, f, f.info().2.into(), w, cx);
+                self.load(None, f, String::new(), w, cx);
             }
             Open => {
                 if let Some(path) = rfd::FileDialog::new()
@@ -1124,6 +1207,7 @@ impl Workspace {
                 self.preferences = !self.preferences;
                 if self.preferences {
                     self.draft = self.settings.clone();
+                    self.ai_form.reset(&self.settings.ai, w, cx);
                     let detected = self
                         .settings
                         .typst_cli
@@ -1234,6 +1318,7 @@ fn bind_workspace_keys(cx: &mut App) {
         KeyBinding::new(&format!("{modifier}-shift-f"), ProjectFind, None),
         KeyBinding::new(&format!("{modifier}-shift-j"), RevealPdf, None),
         KeyBinding::new(&format!("{modifier}-k"), CommandPalette, None),
+        KeyBinding::new(&format!("{modifier}-shift-i"), ToggleAssistant, None),
         KeyBinding::new(&format!("{modifier}-shift-p"), CommandPalette, None),
         KeyBinding::new(&format!("{modifier}-b"), ToggleBold, None),
         KeyBinding::new(&format!("{modifier}-i"), ToggleItalic, None),
@@ -1278,7 +1363,7 @@ fn main() {
                 let view = cx.new(|cx| Workspace::new(w, cx));
                 view.update(cx, |app, cx| {
                     if let Err(e) = app.start_recovery(w, cx) {
-                        app.status = format!("{} · {e}", app.tr("恢复草稿不可用"));
+                        app.set_status(format!("{} · {e}", app.tr("恢复草稿不可用")));
                     }
                 });
                 let weak = view.downgrade();
@@ -1336,7 +1421,7 @@ mod tests {
         cx.update(gpui_component::init);
         let mut view = None;
         let (_, cx) = cx.add_window_view(|w, cx| {
-            let app = cx.new(|cx| Workspace::new(w, cx));
+            let app = cx.new(|cx| Workspace::with_markdown(w, cx));
             view = Some(app.clone());
             Root::new(app, w, cx)
         });
@@ -1375,7 +1460,7 @@ mod tests {
         cx.update(gpui_component::init);
         let mut workspace = None;
         let (_, cx) = cx.add_window_view(|w, cx| {
-            let view = cx.new(|cx| Workspace::new(w, cx));
+            let view = cx.new(|cx| Workspace::with_markdown(w, cx));
             workspace = Some(view.clone());
             Root::new(view, w, cx)
         });
@@ -1385,7 +1470,7 @@ mod tests {
         assert!(pane.contains(&first.center()));
         assert!(cx.debug_bounds("page-box").is_none());
         assert!(cx.debug_bounds("page-number").is_none());
-        assert!(cx.debug_bounds("icon-lucide/play").is_none());
+        assert!(cx.debug_bounds("icon-tabler/player-play").is_none());
         cx.update(|w, cx| {
             view.update(cx, |app, cx| {
                 assert!(app.images.is_empty() && app.preview.is_none() && !app.busy);
@@ -1409,7 +1494,7 @@ mod tests {
         cx.update(gpui_component::init);
         let mut view = None;
         let (_, cx) = cx.add_window_view(|w, cx| {
-            let v = cx.new(|cx| Workspace::new(w, cx));
+            let v = cx.new(|cx| Workspace::with_markdown(w, cx));
             view = Some(v.clone());
             Root::new(v, w, cx)
         });

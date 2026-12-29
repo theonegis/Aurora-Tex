@@ -112,7 +112,9 @@ impl Workspace {
             }
             Command::SwapPanes => !self.panels[1] || !self.panels[2],
             Command::Toggle(Panel::Editor) => self.panels[1] && !self.panels[2],
-            Command::Toggle(Panel::Preview) => self.panels[2] && !self.panels[1],
+            Command::Toggle(Panel::Preview) => {
+                !self.assistant.open && self.panels[2] && !self.panels[1]
+            }
             Command::Reveal => {
                 !self.has_locations() || !self.linked.can_reveal(self.path.as_deref())
             }
@@ -129,11 +131,13 @@ impl Workspace {
             Command::Toggle(Panel::Sidebar) => "显示侧栏",
             Command::Toggle(Panel::Editor) if self.panels[1] => "隐藏编辑器",
             Command::Toggle(Panel::Editor) => "显示编辑器",
-            Command::Toggle(Panel::Preview) if self.panels[2] => "隐藏预览",
+            Command::Toggle(Panel::Preview) if self.panels[2] && !self.assistant.open => "隐藏预览",
             Command::Toggle(Panel::Preview) => "显示预览",
             _ => tip,
         });
         let active = match cmd {
+            Command::Ai(ai::Action::Toggle) => self.assistant.open,
+            Command::Toggle(Panel::Preview) if self.assistant.open => false,
             Command::Preferences => self.preferences,
             Command::Math => self.math_open,
             Command::InsertMenu => self.insert_open,
@@ -158,7 +162,7 @@ impl Workspace {
             } else {
                 0xffffff
             })
-        } else if active {
+        } else if active || matches!(cmd, Command::Ai(ai::Action::Toggle)) {
             fill
         } else {
             self.icon_ink()
@@ -209,8 +213,12 @@ impl Workspace {
                 },
             )
             .child(
-                glyph(path, 17., foreground)
+                glyph(path, 18., foreground)
                     .when(disabled && !active, |v| v.opacity(0.4))
+                    .when(
+                        !disabled && !primary && !matches!(cmd, Command::Clean),
+                        |icon| icon.group_hover(path, move |v| v.text_color(fill)),
+                    )
                     .when(
                         !disabled && !primary && matches!(cmd, Command::Clean),
                         |icon| icon.group_hover(path, |s| s.text_color(rgb(0xff3b30))),
@@ -220,28 +228,24 @@ impl Workspace {
     pub fn build_state(&self) -> (&'static str, &'static str, Rgba) {
         if self.exporting {
             (
-                "lucide/circle-notch",
+                "tabler/loader-2",
                 "正在导出 PDF…",
                 self.style_settings().accent(),
             )
         } else if self.format == Format::Markdown && self.issues.is_empty() {
-            ("lucide/check-circle", "实时排版", rgb(0x299863))
+            ("tabler/circle-check", "实时排版", rgb(0x299863))
         } else if self.busy {
-            (
-                "lucide/circle-notch",
-                "编译中",
-                self.style_settings().accent(),
-            )
+            ("tabler/loader-2", "编译中", self.style_settings().accent())
         } else if self.timer.is_some() {
-            ("lucide/circle-notch", "等待编译", self.icon_ink())
+            ("tabler/loader-2", "等待编译", self.icon_ink())
         } else if !self.issues.is_empty() && self.has_locations() {
-            ("lucide/warning-circle", "编译警告", rgb(0xcd8122))
+            ("tabler/alert-circle", "编译警告", rgb(0xcd8122))
         } else if !self.issues.is_empty() {
-            ("lucide/warning-circle", "编译失败", rgb(0xd45153))
+            ("tabler/alert-circle", "编译失败", rgb(0xd45153))
         } else if self.preview.is_some() {
-            ("lucide/check-circle", "编译成功", rgb(0x299863))
+            ("tabler/circle-check", "编译成功", rgb(0x299863))
         } else {
-            ("lucide/info", "待编译", self.icon_ink())
+            ("tabler/info-circle", "待编译", self.icon_ink())
         }
     }
     fn build_indicator(&self, cx: &Context<Self>) -> Stateful<Div> {
@@ -387,26 +391,98 @@ impl Workspace {
         }
         panel
     }
-}
-impl Render for Workspace {
-    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+
+    fn empty_workspace(&self, cx: &Context<Self>) -> Div {
+        let mac = cfg!(target_os = "macos");
+        let accent = self.settings.header_accent();
+        let hover = self.hover_fill();
+        let actions = [
+            (
+                "start-new",
+                "tabler/file-plus",
+                "新建文稿",
+                if mac { "⌘N" } else { "Ctrl+N" },
+                Command::NewMenu,
+            ),
+            (
+                "start-open",
+                "tabler/file-text",
+                "打开文件",
+                if mac { "⌘O" } else { "Ctrl+O" },
+                Command::Open,
+            ),
+            (
+                "start-folder",
+                "tabler/folder-open",
+                "打开文件夹",
+                "",
+                Command::Folder,
+            ),
+        ];
+        let shortcuts = column()
+            .w(px(272.))
+            .gap_1()
+            .mt_4()
+            .children(actions.into_iter().map(|(id, icon, label, keys, cmd)| {
+                row()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .px_3()
+                    .h(px(42.))
+                    .gap_3()
+                    .rounded(px(9.))
+                    .cursor_pointer()
+                    .hover(move |v| v.bg(hover))
+                    .child(glyph(icon, 20., accent))
+                    .child(self.tr(label))
+                    .child(spacer())
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(self.muted_ink())
+                            .child(keys),
+                    )
+                    .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+            }));
+        row()
+            .flex_1()
+            .min_h_0()
+            .p_3()
+            .when(
+                self.panels[0] && matches!(self.tab, Tab::Files | Tab::Search),
+                |v| v.child(self.sidebar(cx)),
+            )
+            .child(
+                column()
+                    .debug_selector(|| "empty-workspace".into())
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .child(img(icons::app_logo()).size(px(72.)))
+                    .child(
+                        div()
+                            .text_size(px(25.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("AuroraTex"),
+                    )
+                    .child(shortcuts)
+                    .when(!self.empty_status.is_empty(), |v| {
+                        v.child(
+                            div()
+                                .mt_3()
+                                .max_w(px(480.))
+                                .truncate()
+                                .text_sm()
+                                .text_color(self.muted_ink())
+                                .child(self.status_text()),
+                        )
+                    }),
+            )
+    }
+
+    fn document_panes(&self, w: &Window, cx: &Context<Self>, card: u32, muted: u32) -> Div {
         let s = self.style_settings();
-        let (base, card, line, ink, muted) = if s.dark() {
-            (0x1c1c1e, 0x1e1e20, 0x36363a, 0xf2f2f7, 0x98989d)
-        } else {
-            (0xf5f5f7, 0xffffff, 0xe2e2e7, 0x1d1d1f, 0x6e6e73)
-        };
-        let chrome = Chrome::current(w);
-        #[cfg(test)]
-        let chrome = self.test_chrome.unwrap_or(chrome);
-        let divider = || {
-            div()
-                .h(px(14.))
-                .w(px(1.))
-                .bg(rgba(if s.dark() { 0xffffff1c } else { 0x00000018 }))
-                .flex_shrink_0()
-        };
-        let toolbar = self.toolbar(chrome, w, cx);
         let editor = Input::new(&self.editor)
             .appearance(false)
             .pl(px(if s.line_numbers { 8. } else { 16. }))
@@ -526,7 +602,7 @@ impl Render for Workspace {
                     .gap_3()
                     .text_center()
                     .text_color(rgb(muted))
-                    .child(glyph("lucide/file-pdf", 36., rgb(muted)))
+                    .child(glyph("tabler/file-type-pdf", 36., rgb(muted)))
                     .child(div().text_sm().max_w(px(280.)).child(self.status_text()))
                     .when(
                         !self.busy
@@ -538,6 +614,28 @@ impl Render for Workspace {
             );
         }
         let preview = column().flex_1().h_full().child(controls).child(paper);
+        self.panes(source, preview, width, cx)
+    }
+}
+impl Render for Workspace {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = self.style_settings();
+        let (base, card, line, ink, muted) = if s.dark() {
+            (0x1c1c1e, 0x1e1e20, 0x36363a, 0xf2f2f7, 0x98989d)
+        } else {
+            (0xf5f5f7, 0xffffff, 0xe2e2e7, 0x1d1d1f, 0x6e6e73)
+        };
+        let chrome = Chrome::current(w);
+        #[cfg(test)]
+        let chrome = self.test_chrome.unwrap_or(chrome);
+        let divider = || {
+            div()
+                .h(px(14.))
+                .w(px(1.))
+                .bg(rgba(if s.dark() { 0xffffff1c } else { 0x00000018 }))
+                .flex_shrink_0()
+        };
+        let toolbar = self.toolbar(chrome, w, cx);
         column()
             .relative()
             .track_focus(&self.workspace_focus)
@@ -599,7 +697,9 @@ impl Render for Workspace {
                     .on_action(cx.listener(|s, _: &NextDocument, w, cx| s.cycle(1, w, cx)))
                     .on_action(cx.listener(|s, _: &PreviousDocument, w, cx| s.cycle(-1, w, cx)))
                     .on_action(cx.listener(|s, _: &CloseDocument, w, cx| {
-                        s.handle(Command::CloseDoc(s.id), w, cx)
+                        if let Some(doc) = &s.active {
+                            s.handle(Command::CloseDoc(doc.id), w, cx);
+                        }
                     }))
                     .on_action(
                         cx.listener(|s, _: &NewDocument, w, cx| s.handle(Command::NewMenu, w, cx)),
@@ -614,6 +714,9 @@ impl Render for Workspace {
                     .on_action(cx.listener(|s, _: &Build, w, cx| s.handle(Command::Build, w, cx)))
                     .on_action(cx.listener(|s, _: &CommandPalette, w, cx| {
                         s.handle(Command::CommandPalette, w, cx)
+                    }))
+                    .on_action(cx.listener(|s, _: &ToggleAssistant, w, cx| {
+                        s.handle(Command::Ai(ai::Action::Toggle), w, cx)
                     }))
                     .on_action(cx.listener(|s, _: &ToggleBold, w, cx| {
                         s.handle(Command::FormatInline(writing::InlineFormat::Bold), w, cx)
@@ -675,32 +778,41 @@ impl Render for Workspace {
                 self.preferences,
                 |v| v.child(self.settings_panel(cx)),
                 |v| {
-                    v.when(!self.panels[1], |v| v.child(self.name_bar(cx)))
-                        .child(self.panes(source, preview, width, cx))
-                        .on_mouse_move(
-                            cx.listener(|app, e: &MouseMoveEvent, w, cx| {
-                                app.move_divider(e, w, cx)
-                            }),
-                        )
-                        .on_mouse_up(
-                            MouseButton::Left,
-                            cx.listener(|app, _, _, cx| {
-                                if app.nav.resizing {
-                                    app.nav.resizing = false;
-                                    cx.notify();
-                                }
-                            }),
-                        )
-                        .on_key_down(cx.listener(|app, e: &KeyDownEvent, w, cx| {
+                    v.when_else(
+                        self.active.is_some(),
+                        |v| {
+                            v.when(!self.panels[1], |v| v.child(self.name_bar(cx)))
+                                .child(self.document_panes(w, cx, card, muted))
+                        },
+                        |v| v.child(self.empty_workspace(cx)),
+                    )
+                    .on_mouse_move(
+                        cx.listener(|app, e: &MouseMoveEvent, w, cx| app.move_divider(e, w, cx)),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|app, _, _, cx| {
+                            if app.nav.resizing {
+                                app.nav.resizing = false;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .on_key_down(cx.listener(
+                        |app, e: &KeyDownEvent, w, cx| {
                             if e.keystroke.key == "escape" {
                                 if app.popup_open() {
                                     app.dismiss(w, cx);
                                     cx.notify();
                                 } else if app.rename.is_some() {
                                     app.handle(Command::CancelName, w, cx);
+                                } else if app.active.as_ref().is_some_and(|doc| doc.assistant.open)
+                                {
+                                    app.handle(Command::Ai(ai::Action::Toggle), w, cx);
                                 }
                             }
-                        }))
+                        },
+                    ))
                 },
             )
             .when_else(
@@ -736,6 +848,9 @@ impl Render for Workspace {
                     )
                 },
                 |v| {
+                    if self.active.is_none() {
+                        return v;
+                    }
                     let hover = self.hover_fill();
                     v.child(
                         row()
