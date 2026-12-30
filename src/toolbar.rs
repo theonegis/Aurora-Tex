@@ -6,21 +6,25 @@ use gpui::prelude::FluentBuilder;
 use gpui_component::tooltip::Tooltip;
 
 impl Workspace {
-    /// One outline for the set. Each following cell owns the 1px seam, including
-    /// its hit area. Only the outside corners round on hover, selection or press.
-    pub fn joined(&self, height: f32, cells: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+    fn group_frame(&self, container: Div) -> (Div, Rgba) {
         let dark = self.style_settings().dark();
         let outer = rgba(if dark { 0xffffff16 } else { 0x00000014 });
         let seam = rgba(if dark { 0xffffff12 } else { 0x00000010 });
         let track = rgba(if dark { 0xffffff0d } else { 0x0000000a });
-        let mut group = row()
+        let group = container
             .gap_0()
-            .h(px(height))
             .flex_shrink_0()
             .rounded(px(7.))
             .bg(track)
             .border_1()
             .border_color(outer);
+        (group, seam)
+    }
+
+    /// One outline for the set. Each following cell owns the 1px seam, including
+    /// its hit area. Only the outside corners round on hover, selection or press.
+    pub fn joined(&self, height: f32, cells: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+        let (mut group, seam) = self.group_frame(row().h(px(height)));
         let mut cells = cells.into_iter().enumerate().peekable();
         while let Some((i, cell)) = cells.next() {
             group = group.child(
@@ -35,6 +39,71 @@ impl Workspace {
             );
         }
         group
+    }
+
+    /// Equal-width choices with intrinsic height, including multi-row galleries.
+    pub(crate) fn choice_grid(
+        &self,
+        columns: usize,
+        cells: impl ExactSizeIterator<Item = Stateful<Div>>,
+    ) -> Div {
+        let (mut group, seam) = self.group_frame(div().flex().flex_col());
+        let count = cells.len();
+        let mut line = div().flex();
+        for (i, cell) in cells.enumerate() {
+            let first = i % columns == 0;
+            let last = (i + 1) % columns == 0 || i + 1 == count;
+            let top = i < columns;
+            let bottom = i / columns == (count - 1) / columns;
+            line = line.child(
+                cell.flex_1()
+                    .min_w_0()
+                    .border_color(seam)
+                    .when(!first, |v| v.border_l_1())
+                    .when(!top, |v| v.border_t_1())
+                    .when(top && first, |v| v.rounded_tl(px(6.)))
+                    .when(top && last, |v| v.rounded_tr(px(6.)))
+                    .when(bottom && first, |v| v.rounded_bl(px(6.)))
+                    .when(bottom && last, |v| v.rounded_br(px(6.))),
+            );
+            if last {
+                group = group.child(line);
+                line = div().flex();
+            }
+        }
+        group
+    }
+
+    pub(crate) fn preset_group<const N: usize>(
+        &self,
+        items: [(&'static str, Command, bool); N],
+        cx: &Context<Self>,
+    ) -> Div {
+        let hover = self.hover_fill();
+        self.choice_grid(
+            items.len(),
+            items.into_iter().map(|(label, cmd, selected)| {
+                row()
+                    .id(label)
+                    .debug_selector(move || label.into())
+                    .justify_center()
+                    .whitespace_nowrap()
+                    .h(px(30.))
+                    .text_sm()
+                    .cursor_pointer()
+                    .when_else(
+                        selected,
+                        |v| {
+                            v.bg(self.tint())
+                                .text_color(self.style_settings().header_accent())
+                                .font_weight(FontWeight::SEMIBOLD)
+                        },
+                        |v| v.hover(move |v| v.bg(hover)),
+                    )
+                    .child(self.tr(label))
+                    .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+            }),
+        )
     }
 
     pub fn segments(
@@ -66,14 +135,14 @@ impl Workspace {
                                 .text_color(self.icon_ink())
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
-                        |v| {
-                            v.text_color(self.muted_ink())
-                                .cursor_pointer()
-                                .hover(move |v| v.bg(hover))
-                                .active(move |v| v.bg(active))
-                                .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
-                        },
+                        |v| v.text_color(self.muted_ink()),
                     )
+                    .when(!selected || matches!(cmd, Command::BrowseTypst), |v| {
+                        v.cursor_pointer()
+                            .hover(move |v| v.bg(hover))
+                            .active(move |v| v.bg(active))
+                            .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+                    })
                     .child(self.tr(label))
             }),
         )

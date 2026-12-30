@@ -120,17 +120,21 @@ impl Workspace {
             }
             .chars()
             .count();
-            let prompts = row().flex_wrap().gap_1().children(
+            let current = ai.prompt.read(cx).value();
+            let prompts = self.preset_group(
                 [
                     ("润色", POLISH),
                     ("校对", "仅纠正拼写、语法和标点错误。"),
                     ("精简", "删去冗余表达，保留论据和结论。"),
                 ]
-                .into_iter()
                 .map(|(label, instruction)| {
-                    self.button(label, label, Ai(Action::Prompt(instruction)), false, cx)
-                        .text_sm()
+                    (
+                        label,
+                        Ai(Action::Prompt(instruction)),
+                        current.as_str() == self.tr(instruction),
+                    )
                 }),
+                cx,
             );
             content =
                 content

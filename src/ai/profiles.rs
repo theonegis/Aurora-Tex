@@ -167,10 +167,9 @@ impl Workspace {
         };
         let accent = self.style_settings().header_accent();
         let hover = self.hover_fill();
-        row()
-            .flex_wrap()
-            .gap_1()
-            .children(config.profiles.iter().enumerate().map(|(i, p)| {
+        self.choice_grid(
+            if editing { 3 } else { 2 },
+            config.profiles.iter().enumerate().map(|(i, p)| {
                 let (name, base) = if editing {
                     let fields = &self.ai_form.entries[i];
                     (fields.name.read(cx).value(), fields.url.read(cx).value())
@@ -201,16 +200,12 @@ impl Workspace {
                     .debug_selector(move || format!("ai-profile-{i}"))
                     .px_2()
                     .py_1()
-                    .max_w(px(180.))
-                    .rounded_md()
+                    .justify_center()
                     .text_sm()
-                    .border_1()
-                    .border_color(self.line())
                     .when_else(
                         selected,
                         |v| {
                             v.bg(self.tint())
-                                .border_color(accent)
                                 .text_color(accent)
                                 .font_weight(FontWeight::SEMIBOLD)
                         },
@@ -223,6 +218,7 @@ impl Workspace {
                         },
                     )
                     .child(div().min_w_0().truncate().child(title))
-            }))
+            }),
+        )
     }
 }

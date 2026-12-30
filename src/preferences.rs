@@ -216,7 +216,8 @@ impl Workspace {
     }
     fn appearance_page(&self, cx: &Context<Self>) -> Div {
         let s = &self.draft;
-        let mut schemes = row().gap_3();
+        let hover = self.hover_fill();
+        let mut schemes = Vec::new();
         for (i, (mode, title)) in [
             (Appearance::Light, "浅色"),
             (Appearance::Dark, "深色"),
@@ -314,20 +315,19 @@ impl Workspace {
                         ),
                 );
             }
-            schemes = schemes.child(
+            schemes.push(
                 column()
                     .id(("appearance", i))
                     .debug_selector(move || format!("mode-{i}").into())
-                    .flex_1()
                     .gap_2()
                     .p(px(9.))
-                    .rounded(px(11.))
                     .cursor_pointer()
                     .bg(self.surface())
-                    .border_1()
-                    .border_color(if selected { accent } else { self.line() })
-                    .when(selected, |v| v.bg(self.surface().blend(tint)))
-                    .hover(move |v| v.border_color(accent))
+                    .when_else(
+                        selected,
+                        |v| v.bg(self.surface().blend(tint)),
+                        |v| v.hover(move |v| v.bg(hover)),
+                    )
                     .child(sample)
                     .child(
                         row()
@@ -345,21 +345,22 @@ impl Workspace {
                     })),
             );
         }
-        let mut colors = row().gap(px(5.));
+        let mut colors = Vec::new();
         for (i, &(title, color)) in THEMES.iter().enumerate() {
             let label = self.tr(title);
             let selected = s.theme == i;
-            let accent = s.accent();
-            colors = colors.child(
+            colors.push(
                 row()
                     .id(("swatch", i))
-                    .size(px(28.))
-                    .rounded_full()
-                    .border_2()
-                    .border_color(if selected { accent } else { rgba(0) })
+                    .debug_selector(move || format!("swatch-{i}").into())
+                    .w(px(33.))
                     .justify_center()
                     .cursor_pointer()
-                    .hover(move |v| v.border_color(accent))
+                    .when_else(
+                        selected,
+                        |v| v.bg(self.tint()),
+                        |v| v.hover(move |v| v.bg(hover)),
+                    )
                     .tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
                     .child(
                         row()
@@ -379,10 +380,13 @@ impl Workspace {
         column()
             .gap_5()
             .flex_shrink_0()
-            .child(self.section("外观模式", schemes))
+            .child(self.section("外观模式", self.choice_grid(3, schemes.into_iter())))
             .child(
                 self.block()
-                    .child(self.field("强调色", THEMES[s.theme].0).child(colors))
+                    .child(
+                        self.field("强调色", THEMES[s.theme].0)
+                            .child(self.joined(34., colors)),
+                    )
                     .child(self.divider())
                     .child(
                         row()
@@ -656,8 +660,19 @@ impl Workspace {
     }
     fn typst_page(&self, cx: &Context<Self>) -> Div {
         let external = self.draft.typst_cli.is_some();
-        let accent = self.draft.accent();
-        let mut engines = column().gap_3();
+        let system_command = if self.typst_version.is_empty() {
+            Command::BrowseTypst
+        } else {
+            Command::Typst(true)
+        };
+        let mut engines = self
+            .block()
+            .child(self.field("排版引擎", "").child(self.segments(
+                "typst-engine",
+                [("内置", Command::Typst(false)), ("系统", system_command)],
+                external,
+                cx,
+            )));
         for (system, icon, title, version, description) in [
             (
                 false,
@@ -678,15 +693,12 @@ impl Workspace {
                 },
             ),
         ] {
-            let selected = external == system;
-            let cmd = if system && version.is_empty() {
-                Command::BrowseTypst
+            let ink = if external == system {
+                self.draft.header_accent()
             } else {
-                Command::Typst(system)
+                self.muted_ink()
             };
-            let choice = row()
-                .id(("engine", system as usize))
-                .cursor_pointer()
+            let detail = row()
                 .p_4()
                 .gap_3()
                 .child(
@@ -695,7 +707,7 @@ impl Workspace {
                         .rounded_lg()
                         .bg(self.well())
                         .justify_center()
-                        .child(glyph(icon, 21., self.icon_ink())),
+                        .child(glyph(icon, 21., ink)),
                 )
                 .child(
                     column()
@@ -719,42 +731,19 @@ impl Workspace {
                                 .child(self.tr(description)),
                         ),
                 )
-                .child(
-                    row()
-                        .size(px(17.))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(if selected { accent } else { self.muted_ink() })
-                        .justify_center()
-                        .when(selected, |v| {
-                            v.child(div().size(px(9.)).bg(accent).rounded_full())
-                        }),
-                )
-                .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)));
-            engines = engines.child(
-                self.block()
-                    .when(selected, |v| v.border_color(accent))
-                    .child(choice)
-                    .when(system, |v| {
-                        v.child(self.divider()).child(
-                            column()
-                                .gap_3()
-                                .p_4()
-                                .when_some(self.typst_path.as_deref(), |v, path| {
-                                    v.child(self.path_field("程序路径", path, cx))
-                                })
-                                .child(row().child(spacer()).child(self.button(
-                                    "browse",
-                                    "选择程序",
-                                    Command::BrowseTypst,
-                                    false,
-                                    cx,
-                                ))),
-                        )
-                    }),
-            );
+                .when(system, |v| {
+                    v.child(self.button("browse", "选择程序", Command::BrowseTypst, false, cx))
+                });
+            engines = engines.child(self.divider()).child(detail);
         }
-        self.section("排版引擎", engines)
+        engines.when_some(self.typst_path.as_deref(), |v, path| {
+            v.child(
+                div()
+                    .px_4()
+                    .pb_4()
+                    .child(self.path_field("程序路径", path, cx)),
+            )
+        })
     }
     fn latex_page(&self, cx: &Context<Self>) -> Div {
         let s = &self.draft;
@@ -880,17 +869,21 @@ impl Workspace {
             return page;
         }
         let form = self.ai_fields();
-        let presets = row().flex_wrap().children(
+        let current = form.url.read(cx).value();
+        let presets = self.preset_group(
             [
                 ("Ollama", ai::OLLAMA),
                 ("LM Studio", ai::LM_STUDIO),
                 ("OpenAI", ai::OPENAI),
             ]
-            .into_iter()
             .map(|(name, url)| {
-                self.button(name, name, Command::Ai(Preset(url)), false, cx)
-                    .text_sm()
+                (
+                    name,
+                    Command::Ai(Preset(url)),
+                    current.trim().trim_end_matches('/') == url,
+                )
             }),
+            cx,
         );
         let hint = |label| {
             div()
@@ -1181,6 +1174,12 @@ mod tests {
             "{nav:?} {detail:?}"
         );
         let dark = cx.debug_bounds("mode-1").unwrap();
+        assert_eq!(cx.debug_bounds("mode-0").unwrap().right(), dark.left());
+        assert_eq!(dark.right(), cx.debug_bounds("mode-2").unwrap().left());
+        let swatch = cx.debug_bounds("swatch-1").unwrap();
+        assert_eq!(cx.debug_bounds("swatch-0").unwrap().right(), swatch.left());
+        cx.simulate_click(swatch.center(), Default::default());
+        cx.update(|_, cx| assert_eq!(view.read(cx).draft.theme, 1));
         assert!(
             dark.size.width > px(120.) && dark.size.height > px(72.),
             "{dark:?}"
@@ -1209,6 +1208,8 @@ mod tests {
                 let sample = cx.debug_bounds("specimen-text").unwrap();
                 let card = cx.debug_bounds("md-style-1").unwrap();
                 assert!(card.size.width > px(150.));
+                assert_eq!(cx.debug_bounds("md-style-0").unwrap().right(), card.left());
+                assert_eq!(card.bottom(), cx.debug_bounds("md-style-4").unwrap().top());
                 cx.simulate_click(card.center(), Default::default());
                 cx.update(|_, cx| {
                     let app = view.read(cx);
@@ -1263,6 +1264,42 @@ mod tests {
         });
     }
     #[gpui::test]
+    fn typst_engine_buttons_switch_only_the_draft(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|w, cx| {
+            let app = cx.new(|cx| Workspace::new(w, cx));
+            view = Some(app.clone());
+            Root::new(app, w, cx)
+        });
+        let view = view.unwrap();
+        let path = std::path::PathBuf::from("example/typst");
+        cx.simulate_resize(size(px(940.), px(580.)));
+        cx.update(|w, cx| {
+            view.update(cx, |app, cx| {
+                app.settings.typst_cli = None;
+                app.handle(Command::Preferences, w, cx);
+                app.typst_path = Some(path.clone());
+                app.typst_version = "0.14.0".into();
+                app.handle(Command::Category(Category::Typst), w, cx);
+            })
+        });
+        cx.run_until_parked();
+        let builtin = cx.debug_bounds("typst-engine-0").unwrap();
+        let system = cx.debug_bounds("typst-engine-1").unwrap();
+        assert_eq!(builtin.right(), system.left());
+        for (button, expected) in [(system, Some(path)), (builtin, None)] {
+            cx.simulate_click(button.center(), Default::default());
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let app = view.read(cx);
+                assert_eq!(app.draft.typst_cli, expected);
+                assert!(app.settings.typst_cli.is_none());
+            });
+        }
+    }
+
+    #[gpui::test]
     fn font_wheel_stays_inside_list(cx: &mut TestAppContext) {
         use crate::Family;
         use gpui::{point, ScrollDelta, ScrollWheelEvent};
@@ -1311,72 +1348,67 @@ impl Workspace {
         let accent = s.header_accent();
         let gallery = column()
             .gap_2()
-            .children(
-                markdown::Template::ALL
-                    .chunks(3)
-                    .enumerate()
-                    .map(|(r, group)| {
-                        row()
-                            .gap_2()
-                            .children(group.iter().enumerate().map(|(c, &t)| {
-                                let i = r * 3 + c;
-                                let selected = t == s.markdown_template;
-
-                                column()
-                                    .id(("style-card", i))
-                                    .debug_selector(move || format!("md-style-{i}").into())
-                                    .flex_1()
-                                    .min_w_0()
-                                    .rounded(px(10.))
-                                    .border_1()
-                                    .overflow_hidden()
-                                    .bg(if selected {
-                                        self.elevated()
-                                    } else {
-                                        self.surface()
-                                    })
-                                    .when(selected, |v| v.shadow_sm())
-                                    .border_color(if selected { accent } else { self.line() })
-                                    .cursor_pointer()
-                                    .hover(move |v| v.border_color(accent))
-                                    .child(
-                                        row()
-                                            .justify_center()
-                                            .bg(rgb(0xffffff))
-                                            .h(px(86.))
-                                            .overflow_hidden()
-                                            .child(
-                                                img(t.thumbnail())
-                                                    .object_fit(ObjectFit::Contain)
-                                                    .size_full(),
-                                            ),
-                                    )
-                                    .child(
-                                        row()
-                                            .px_3()
-                                            .pt_1()
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(self.tr(t.name()))
-                                            .child(spacer())
-                                            .when(selected, |v| {
-                                                v.child(glyph("tabler/check", 16., accent))
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .px_3()
-                                            .pb_2()
-                                            .text_size(px(12.))
-                                            .text_color(self.muted_ink())
-                                            .truncate()
-                                            .child(self.tr(t.description())),
-                                    )
-                                    .on_click(cx.listener(move |app, _, w, cx| {
-                                        app.handle(Command::MarkdownTemplate(t), w, cx)
-                                    }))
-                            }))
-                    }),
+            .child(
+                self.choice_grid(
+                    3,
+                    markdown::Template::ALL
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, t)| {
+                            let selected = t == s.markdown_template;
+                            let hover = self.hover_fill();
+                            column()
+                                .id(("style-card", i))
+                                .debug_selector(move || format!("md-style-{i}").into())
+                                .overflow_hidden()
+                                .bg(self.surface())
+                                .cursor_pointer()
+                                .when_else(
+                                    selected,
+                                    |v| v.bg(self.surface().blend(self.tint())),
+                                    |v| v.hover(move |v| v.bg(hover)),
+                                )
+                                .child(
+                                    row()
+                                        .justify_center()
+                                        .bg(rgb(0xffffff))
+                                        .mx_2()
+                                        .mt_2()
+                                        .rounded(px(5.))
+                                        .h(px(78.))
+                                        .overflow_hidden()
+                                        .child(
+                                            img(t.thumbnail())
+                                                .object_fit(ObjectFit::Contain)
+                                                .size_full(),
+                                        ),
+                                )
+                                .child(
+                                    row()
+                                        .px_3()
+                                        .pt_1()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(self.tr(t.name()))
+                                        .child(spacer())
+                                        .when(selected, |v| {
+                                            v.child(glyph("tabler/check", 16., accent))
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .px_3()
+                                        .pb_2()
+                                        .text_size(px(12.))
+                                        .text_color(self.muted_ink())
+                                        .truncate()
+                                        .child(self.tr(t.description())),
+                                )
+                                .on_click(cx.listener(move |app, _, w, cx| {
+                                    app.handle(Command::MarkdownTemplate(t), w, cx)
+                                }))
+                        }),
+                ),
             )
             .child(
                 div()

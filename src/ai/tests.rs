@@ -268,6 +268,10 @@ fn local_request_reviews_only_the_selection_and_keeps_the_original_tab(cx: &mut 
         })
     });
     cx.run_until_parked();
+    assert_eq!(
+        cx.debug_bounds("润色").unwrap().right(),
+        cx.debug_bounds("校对").unwrap().left()
+    );
     let send = cx.debug_bounds("ai-send").unwrap();
     cx.simulate_click(send.center(), Default::default());
     cx.update(|w, cx| {
@@ -752,6 +756,14 @@ fn profiles_share_an_endpoint_without_sharing_keys_or_models(cx: &mut TestAppCon
         });
     });
     cx.run_until_parked();
+    assert_eq!(
+        cx.debug_bounds("ai-profile-0").unwrap().right(),
+        cx.debug_bounds("ai-profile-1").unwrap().left()
+    );
+    assert_eq!(
+        cx.debug_bounds("Ollama").unwrap().right(),
+        cx.debug_bounds("LM Studio").unwrap().left()
+    );
     click("ai-profile-0", cx);
     cx.update(|w, cx| {
         view.update(cx, |app, cx| {
