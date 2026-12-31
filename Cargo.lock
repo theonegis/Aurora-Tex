@@ -491,6 +491,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "pulldown-cmark",
+ "raw-window-handle",
  "regex",
  "resvg 0.45.1",
  "rfd",

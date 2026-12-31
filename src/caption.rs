@@ -1,7 +1,17 @@
 // Adapted from BiliMusic's desktop Palette and title_bar.
 // Required Notice: Copyright (c) 2026 Zhenyu Tan. BiliMusic was originally
 // created by Zhenyu Tan (https://github.com/theonegis/BiliMusic).
-use gpui::{linear_color_stop, linear_gradient, rgb, Background, Hsla, Rgba};
+use gpui::{
+    div, linear_color_stop, linear_gradient, px, rgb, size, Background, Div, Hsla, Pixels, Rgba,
+    Size, Styled,
+};
+
+pub const HEIGHT: f32 = 40.;
+
+pub fn control_size(windows: bool) -> Size<Pixels> {
+    let side = px(if windows { HEIGHT } else { 28. });
+    size(side, side)
+}
 
 pub struct Caption {
     pub tint: Rgba,
@@ -34,6 +44,17 @@ impl Caption {
         }
     }
 
+    // Paint last so the divider stays visible over full-height Windows hover fills.
+    pub fn divider(&self) -> Div {
+        div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .h(px(1.))
+            .bg(self.edge)
+    }
+
     pub fn background(&self) -> Background {
         linear_gradient(
             98.,
@@ -46,6 +67,16 @@ impl Caption {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_control_metrics() {
+        let windows = control_size(true);
+        let linux = control_size(false);
+        assert_eq!(windows, size(px(40.), px(40.)));
+        assert_eq!(windows.height, px(HEIGHT));
+        assert_eq!(linux.width, linux.height);
+        assert_eq!((px(HEIGHT) - linux.height) / 2., px(6.));
+    }
 
     #[test]
     fn matches_bilimusic_caption() {

@@ -7,6 +7,8 @@ mod library;
 mod search;
 use documents::Document;
 mod caption;
+#[cfg(target_os = "macos")]
+mod mac_buttons;
 mod engine;
 mod header;
 mod icons;
@@ -1355,8 +1357,7 @@ fn main() {
                 titlebar: Some(TitlebarOptions {
                     title: Some("AuroraTex".into()),
                     appears_transparent: true,
-                    traffic_light_position: cfg!(target_os = "macos")
-                        .then(|| point(px(12.), px((header::HEIGHT - 14.) / 2.))),
+                    traffic_light_position: None,
                 }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(WindowDecorations::Client),
@@ -1370,6 +1371,8 @@ fn main() {
                 w.set_window_title("AuroraTex");
                 let view = cx.new(|cx| Workspace::new(w, cx));
                 view.update(cx, |app, cx| {
+                    #[cfg(target_os = "macos")]
+                    mac_buttons::install(w, cx);
                     if let Err(e) = app.start_recovery(w, cx) {
                         app.set_status(format!("{} · {e}", app.tr("恢复草稿不可用")));
                     }

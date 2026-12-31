@@ -2,7 +2,7 @@ use crate::{settings::Settings, Workspace};
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::tooltip::Tooltip;
 
-pub const HEIGHT: f32 = 40.;
+pub use crate::caption::HEIGHT;
 
 impl Settings {
     pub fn caption(&self) -> crate::caption::Caption {
@@ -77,7 +77,9 @@ impl Workspace {
             .rounded_t(gpui_component::window_content_radius(w))
             .bg(palette.background())
             .text_color(palette.ink)
-            .child(tools.border_b_1().border_color(palette.edge))
+            .relative()
+            .child(tools)
+            .child(palette.divider().debug_selector(|| "header-divider".into()))
     }
 
     // Limit dragging to the blank region, keeping all tool buttons independent.
@@ -141,8 +143,7 @@ impl Workspace {
         let supported = window.window_controls();
         let p = self.style_settings();
         let ink = self.icon_ink();
-        let btn_w = if windows_style { px(46.0) } else { px(28.0) };
-        let btn_h = if windows_style { px(HEIGHT) } else { px(28.0) };
+        let button = crate::caption::control_size(windows_style);
         let radius = if windows_style { px(0.0) } else { px(999.0) };
         let icon_size = if windows_style { px(12.0) } else { px(14.0) };
         let gap = if windows_style { px(0.0) } else { px(6.0) };
@@ -184,8 +185,9 @@ impl Workspace {
             let mut el = div()
                 .id(icon_path)
                 .debug_selector(move || format!("win-{name}"))
-                .w(btn_w)
-                .h(btn_h)
+                .w(button.width)
+                .h(button.height)
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -216,6 +218,7 @@ impl Workspace {
         };
         div()
             .flex()
+            .h(px(HEIGHT))
             .items_center()
             .flex_shrink_0()
             .gap(gap)
@@ -385,6 +388,10 @@ mod tests {
             let header = cx.debug_bounds("header").unwrap();
             assert_eq!(header.size.height, px(40.));
             assert_eq!(header.top(), px(0.));
+            let divider = cx.debug_bounds("header-divider").unwrap();
+            assert_eq!(divider.size.height, px(1.));
+            assert_eq!(divider.bottom(), header.bottom());
+            assert_eq!(divider.right(), header.right());
             assert_eq!(
                 files.left(),
                 px(if chrome == Chrome::Mac { 88. } else { 12. })
@@ -410,13 +417,23 @@ mod tests {
                 .debug_bounds("win-maximize")
                 .or_else(|| cx.debug_bounds("win-restore"))
                 .unwrap();
+            for control in [min, max, close] {
+                assert_eq!(control.center().y, header.center().y, "{chrome:?}");
+                let inset = px(if chrome == Chrome::Linux { 6. } else { 0. });
+                assert_eq!(control.top() - header.top(), inset);
+                assert_eq!(header.bottom() - control.bottom(), inset);
+                assert_eq!(control.size.width, control.size.height);
+            }
             if chrome == Chrome::Linux {
                 assert_eq!(close.size, gpui::size(px(28.), px(28.)));
                 assert_eq!(max.left() - min.right(), px(6.));
                 assert_eq!(close.left() - max.right(), px(6.));
                 assert!(edit.right() < min.left());
             }
-            assert!(min.right() <= max.left() && max.right() <= close.left());
+            if chrome == Chrome::Windows {
+                assert_eq!(min.right(), max.left());
+                assert_eq!(max.right(), close.left());
+            }
             assert_eq!(
                 header.right() - close.right(),
                 px(if chrome == Chrome::Windows { 0. } else { 12. })
