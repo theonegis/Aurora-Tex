@@ -1355,7 +1355,7 @@ fn main() {
                     title: Some("AuroraTex".into()),
                     appears_transparent: true,
                     traffic_light_position: cfg!(target_os = "macos")
-                        .then(|| point(px(12.), px((header::MAC_TITLE - 14.) / 2.))),
+                        .then(|| point(px(12.), px((header::HEIGHT - 14.) / 2.))),
                 }),
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(WindowDecorations::Client),

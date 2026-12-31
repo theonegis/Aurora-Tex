@@ -5,6 +5,15 @@ use objc2_foundation::NSString;
 
 actions!(aurora, [Quit, Hide, HideOthers, ShowAll]);
 
+pub fn drag_window() {
+    let mtm = MainThreadMarker::new().expect("AppKit requires the main thread");
+    if let Some(event) = NSApplication::sharedApplication(mtm).currentEvent() {
+        if let Some(window) = event.window(mtm) {
+            window.performWindowDragWithEvent(&event);
+        }
+    }
+}
+
 pub fn register_actions(window: AnyWindowHandle, view: WeakEntity<Workspace>, cx: &mut App) {
     cx.on_action(move |_: &Quit, cx| {
         let view = view.clone();

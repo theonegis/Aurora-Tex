@@ -665,7 +665,19 @@ impl Render for Workspace {
             })
             .size_full()
             .rounded(radius)
-            .bg(rgb(base))
+            .when_else(
+                cfg!(target_os = "macos") && s.mica,
+                |root| {
+                    root.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .top(px(crate::header::HEIGHT))
+                            .bg(rgb(base)),
+                    )
+                },
+                |root| root.bg(rgb(base)),
+            )
             .text_color(rgb(ink))
             .text_size(px(s.ui_size as f32))
             .when(!s.ui.is_empty(), |v| v.font_family(s.ui.clone()))
@@ -775,7 +787,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|s, _: &Preferences, w, cx| s.handle(Command::Preferences, w, cx)),
             )
-            .child(self.header(chrome, toolbar, w))
+            .child(self.header(toolbar, w))
             .when_else(
                 self.preferences,
                 |v| v.child(self.settings_panel(cx)),
@@ -974,7 +986,7 @@ impl Render for Workspace {
                 },
             )
             .when(self.popup_open() && !self.preferences, |v| {
-                v.child(self.overlay(chrome, w, cx))
+                v.child(self.overlay(w, cx))
             })
     }
 }

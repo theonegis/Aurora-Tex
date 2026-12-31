@@ -1,6 +1,6 @@
 //! Shared control geometry for the header, pane strips and preferences.
 use super::*;
-use crate::header::Chrome;
+use crate::header::{Chrome, HEIGHT};
 use crate::view::{row, spacer};
 use gpui::prelude::FluentBuilder;
 use gpui_component::tooltip::Tooltip;
@@ -160,7 +160,9 @@ impl Workspace {
         use Command::*;
         let s = self.style_settings();
         let mac = cfg!(target_os = "macos");
-        let width = workbench::content_width(w);
+        let left = chrome.left_inset(w);
+        let reserved = left - 12.;
+        let width = workbench::content_width(w) - reserved;
         let compact = width
             < if chrome == Chrome::Windows {
                 1090.
@@ -168,7 +170,13 @@ impl Workspace {
                 1040.
             };
         // Leave draggable space on both sides even with Windows caption buttons.
-        let cell = if compact { 27. } else { 32. };
+        let cell = if width < 910. {
+            24.
+        } else if compact {
+            27.
+        } else {
+            32.
+        };
         let roomy = width >= 1160.;
         let tool = |path, tip, cmd| self.icon(path, tip, cmd, cx).w(px(cell));
         let gap = px(if compact { 3. } else { 7. });
@@ -179,12 +187,12 @@ impl Workspace {
         };
         let bar = row()
             .debug_selector(|| "header".into())
-            .h(px(chrome.toolbar_height()))
+            .h(px(HEIGHT))
             .gap(gap)
             .flex_shrink_0();
         if self.preferences {
             let bar = bar
-                .pl(px(12.))
+                .pl(px(left))
                 .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }));
             shell(
                 bar.child(tool(
@@ -211,7 +219,7 @@ impl Workspace {
             )
         } else if self.active.is_none() {
             shell(
-                bar.pl(px(12.))
+                bar.pl(px(left))
                     .pr(px(if chrome == Chrome::Windows { 0. } else { 12. }))
                     .child(tool("tabler/file-plus", "新建文稿", NewMenu))
                     .child(tool("tabler/folder-open", "打开文件", Open))
@@ -420,7 +428,7 @@ impl Workspace {
             // the document format or the compositor's window controls change.
             let wing = || row().h_full().gap(gap).flex_1().min_w_0();
             let inset = || div().w(px(12.) - gap).flex_shrink_0();
-            let bar = bar.gap_0();
+            let bar = bar.pl(px(reserved)).gap_0();
             let left = wing().child(inset()).child(files).child(divider());
             let left = if self.format == Format::Latex {
                 let mode = tool(
@@ -757,10 +765,8 @@ mod tests {
             let layout = cx.debug_bounds("layout-group").unwrap();
             let edit = cx.debug_bounds("editing-group").unwrap();
             let export = cx.debug_bounds("icon-tabler/file-download").unwrap();
-            assert!(
-                (edit.center().x - px(width / 2.)).abs() <= px(1.),
-                "{edit:?}"
-            );
+            let center = width / 2. + if cfg!(target_os = "macos") { 38. } else { 0. };
+            assert!((edit.center().x - px(center)).abs() <= px(1.), "{edit:?}");
             assert!(export.right() < edit.left() && edit.right() < layout.left());
 
             let sidebar = cx.debug_bounds("toggle-sidebar").unwrap();

@@ -1,14 +1,10 @@
 use crate::{settings::Settings, Workspace};
 use gpui::{prelude::FluentBuilder, *};
-use gpui_component::{tooltip::Tooltip, InteractiveElementExt};
+use gpui_component::tooltip::Tooltip;
 
-pub const MAC_TITLE: f32 = 30.;
+pub const HEIGHT: f32 = 40.;
 
 impl Settings {
-    fn mac_title_background(&self) -> Rgba {
-        rgb(if self.dark() { 0x141519 } else { 0xdfe3e9 })
-    }
-
     // Aurora gradient stops; opaque here so contrast checks stay exact.
     fn header_stops(&self, active: bool) -> [Rgba; 2] {
         if !self.mica {
@@ -37,7 +33,7 @@ impl Settings {
     pub fn header_background(&self, active: bool) -> Background {
         let [mut left, mut right] = self.header_stops(active);
         if cfg!(target_os = "macos") && self.mica {
-            let alpha = if self.dark() { 0.80 } else { 0.78 };
+            let alpha = if self.dark() { 0.88 } else { 0.86 };
             left.a = alpha;
             right.a = alpha;
         }
@@ -74,25 +70,14 @@ pub enum Chrome {
 }
 
 impl Chrome {
-    pub fn toolbar_height(self) -> f32 {
-        if self == Self::Mac {
-            40.
-        } else {
-            46.
-        }
-    }
-
-    pub fn header_height(self, window: &Window) -> f32 {
-        self.title_height(window) + self.toolbar_height()
-    }
-
-    fn title_height(self, window: &Window) -> f32 {
+    pub fn left_inset(self, window: &Window) -> f32 {
         if self == Self::Mac && !window.is_fullscreen() {
-            MAC_TITLE
+            88.
         } else {
-            0.
+            12.
         }
     }
+
     pub fn current(window: &Window) -> Self {
         if cfg!(target_os = "macos") {
             Self::Mac
@@ -109,20 +94,18 @@ impl Chrome {
 }
 
 impl Workspace {
-    pub fn header(&self, chrome: Chrome, tools: Div, w: &Window) -> Div {
+    pub fn header(&self, tools: Div, w: &Window) -> Div {
         let s = self.style_settings();
-        let title = chrome.title_height(w);
         let radius = gpui_component::window_content_radius(w);
-        let sheen = if s.dark() { 0xffffff12 } else { 0xffffff78 };
+        let sheen = if s.dark() { 0xffffff0e } else { 0xffffff52 };
         let stroke = if s.dark() { 0xffffff1c } else { 0x00000016 };
         let catchlight = if s.dark() { 0xffffff1a } else { 0xffffffb8 };
-        // AppKit owns the traffic lights. Keep the material visible on the tools only.
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .relative()
-            .h(px(chrome.header_height(w)))
+            .h(px(HEIGHT))
             .rounded_t(radius)
             .bg(s.header_background(w.is_window_active()))
             .when(s.mica, |v| {
@@ -147,32 +130,6 @@ impl Workspace {
                         .bg(rgba(catchlight)),
                 )
             })
-            .when(title > 0., |v| {
-                v.child(
-                    div()
-                        .id("mac-title")
-                        .debug_selector(|| "mac-title".into())
-                        .flex()
-                        .h(px(title))
-                        .rounded_t(radius)
-                        .bg(s.mac_title_background())
-                        .border_b_1()
-                        .border_color(rgba(if s.dark() { 0xffffff30 } else { 0x00000030 }))
-                        .items_center()
-                        .justify_center()
-                        .flex_shrink_0()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(self.icon_ink())
-                        .window_control_area(WindowControlArea::Drag)
-                        .on_double_click(|_, w, _| w.titlebar_double_click())
-                        .child(
-                            div()
-                                .opacity(if w.is_window_active() { 0.9 } else { 0.5 })
-                                .child("AuroraTex"),
-                        ),
-                )
-            })
             .child(tools.border_b_1().border_color(rgba(stroke)))
     }
     // Limit dragging to the blank region, keeping all tool buttons independent.
@@ -190,6 +147,16 @@ impl Workspace {
                     }
                 }),
             )
+            .when(chrome == Chrome::Mac, |d| {
+                d.on_mouse_down(MouseButton::Left, |event, w, _| {
+                    if event.click_count == 2 {
+                        w.titlebar_double_click();
+                    } else if event.click_count == 1 {
+                        #[cfg(target_os = "macos")]
+                        crate::macos::drag_window();
+                    }
+                })
+            })
             .when(chrome == Chrome::Windows, |d| {
                 d.window_control_area(WindowControlArea::Drag)
             })
@@ -227,11 +194,7 @@ impl Workspace {
         let p = self.style_settings();
         let ink = self.icon_ink();
         let btn_w = if windows_style { px(46.0) } else { px(28.0) };
-        let btn_h = if windows_style {
-            px(chrome.toolbar_height())
-        } else {
-            px(28.0)
-        };
+        let btn_h = if windows_style { px(HEIGHT) } else { px(28.0) };
         let radius = if windows_style { px(0.0) } else { px(999.0) };
         let icon_size = if windows_style { px(12.0) } else { px(14.0) };
         let gap = if windows_style { px(0.0) } else { px(6.0) };
@@ -362,9 +325,6 @@ mod tests {
                     ..Default::default()
                 };
                 let icon = rgb(if s.dark() { 0xe0e7f0 } else { 0x34495e });
-                let title = s.mac_title_background();
-                assert!(ratio(icon, title) >= 4.5);
-                assert!(ratio(title, s.header_stops(false)[0]) >= 1.1);
                 let fill = s.header_accent();
                 assert!(
                     ratio(fill, rgb(if s.dark() { 0x182534 } else { 0xffffff })) >= 4.5,
@@ -462,6 +422,7 @@ mod tests {
                     app.test_chrome = Some(chrome);
                     app.settings.english = true;
                     app.settings.ui_size = 18;
+                    app.settings.ai.enabled = true;
                     app.settings.latex_auto = false;
                     app.load(None, crate::Format::Latex, String::new(), w, cx);
                     app
@@ -473,13 +434,16 @@ mod tests {
             let files = cx.debug_bounds("file-group").unwrap();
             assert!(files.size.width <= px(128.) && files.size.height <= px(34.));
             let header = cx.debug_bounds("header").unwrap();
+            assert_eq!(header.size.height, px(40.));
+            assert_eq!(header.top(), px(0.));
             assert_eq!(
-                header.size.height,
-                px(if chrome == Chrome::Mac { 40. } else { 46. })
+                files.left(),
+                px(if chrome == Chrome::Mac { 88. } else { 12. })
             );
             let edit = cx.debug_bounds("editing-group").unwrap();
+            let center = header.center().x + px(if chrome == Chrome::Mac { 38. } else { 0. });
             assert!(
-                (edit.center().x - header.center().x).abs() <= px(1.),
+                (edit.center().x - center).abs() <= px(1.),
                 "{chrome:?} {edit:?}"
             );
             let left_gap = cx.debug_bounds("header-space-left").unwrap();
@@ -487,13 +451,6 @@ mod tests {
             let gap = cx.debug_bounds("header-space").unwrap();
             assert!(gap.size.width > px(32.), "{chrome:?} {gap:?}");
             let close = cx.debug_bounds("win-close");
-            if chrome == Chrome::Mac {
-                let title = cx.debug_bounds("mac-title").unwrap();
-                assert_eq!(title.size.height, px(super::MAC_TITLE));
-                assert_eq!(title.bottom(), header.top());
-            } else {
-                assert_eq!(header.top(), px(0.));
-            }
             if matches!(chrome, Chrome::Mac | Chrome::Native) {
                 assert!(close.is_none());
                 continue;

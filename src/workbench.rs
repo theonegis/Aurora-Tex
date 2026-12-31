@@ -188,7 +188,7 @@ impl Workspace {
             || self.nav.prompt.is_some()
             || self.nav.engines.is_some()
     }
-    pub fn overlay(&self, chrome: header::Chrome, w: &Window, cx: &Context<Self>) -> Div {
+    pub fn overlay(&self, w: &Window, cx: &Context<Self>) -> Div {
         let dark = self.style_settings().dark();
         let menu = column()
             .debug_selector(|| "toolbar-popup".into())
@@ -199,24 +199,23 @@ impl Workspace {
             .bg(self.elevated())
             .occlude()
             .absolute()
-            .top(px(chrome.header_height(w) + 3.));
+            .top(px(header::HEIGHT + 3.));
         let content = if self.palette.is_some() {
             let width = 520.;
             menu.left(px(((content_width(w) - width) / 2.).max(8.)))
-                .top(px(chrome.header_height(w) + 44.))
+                .top(px(header::HEIGHT + 44.))
                 .w(px(width))
                 .child(self.palette_panel(cx))
         } else if let Some(tab_menu) = self.tab_menu {
             let left = f32::from(tab_menu.position.x - content_left(w))
                 .clamp(8., (content_width(w) - 196.).max(8.));
-            let top = f32::from(tab_menu.position.y).max(chrome.header_height(w));
+            let top = f32::from(tab_menu.position.y).max(header::HEIGHT);
             menu.left(px(left))
                 .top(px(top))
                 .child(self.tab_context_menu(tab_menu, cx))
         } else if self.stats_open {
             let width = 248.;
-            let top =
-                (f32::from(w.viewport_size().height) - 310.).max(chrome.header_height(w) + 8.);
+            let top = (f32::from(w.viewport_size().height) - 310.).max(header::HEIGHT + 8.);
             menu.left(px((content_width(w) - width - 12.).max(8.)))
                 .top(px(top))
                 .w(px(width))
@@ -269,7 +268,7 @@ impl Workspace {
                 let left = (f32::from(x - content_left(w)) - width + 16.)
                     .clamp(8., (content_width(w) - width - 8.).max(8.));
                 menu.left(px(left))
-                    .top(px(chrome.header_height(w) + STRIP + self.inset() + 2.))
+                    .top(px(header::HEIGHT + STRIP + self.inset() + 2.))
             } else {
                 menu.left(px(10.))
             };
@@ -282,7 +281,7 @@ impl Workspace {
                 div()
                     .absolute()
                     .inset_0()
-                    .top(px(chrome.header_height(w)))
+                    .top(px(header::HEIGHT))
                     .occlude()
                     .on_mouse_down(
                         MouseButton::Left,
