@@ -23,5 +23,3 @@ resize target. Check these changes when updating GPUI or gpui-component.
 
 Popup menus use a border without a shadow and block clicks on the editor underneath,
 including disabled items and separators. Menu rows expose GPUI test selectors.
-
-On macOS, root.rs leaves the backdrop clear so the header can show the blurred window surface. The workspace paints the opaque document area.

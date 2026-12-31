@@ -665,19 +665,7 @@ impl Render for Workspace {
             })
             .size_full()
             .rounded(radius)
-            .when_else(
-                cfg!(target_os = "macos") && s.mica,
-                |root| {
-                    root.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .top(px(crate::header::HEIGHT))
-                            .bg(rgb(base)),
-                    )
-                },
-                |root| root.bg(rgb(base)),
-            )
+            .bg(rgb(base))
             .text_color(rgb(ink))
             .text_size(px(s.ui_size as f32))
             .when(!s.ui.is_empty(), |v| v.font_family(s.ui.clone()))

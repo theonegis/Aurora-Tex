@@ -407,7 +407,7 @@ impl Render for Root {
                 .size_full()
                 .font_family(cx.theme().font_family.clone())
                 .rounded(crate::window_content_radius(window))
-                .when(!cfg!(target_os = "macos"), |root| root.bg(cx.theme().background))
+                .bg(cx.theme().background)
                 .text_color(cx.theme().foreground)
                 .child(self.view.clone()),
         )

@@ -300,7 +300,7 @@ impl Workspace {
                                 .h(px(12.))
                                 .px_1()
                                 .gap(px(3.))
-                                .bg(palette.header_background(true))
+                                .bg(palette.caption().background())
                                 .child(div().size(px(4.)).rounded_full().bg(rgb(0xff5f56)))
                                 .child(div().size(px(4.)).rounded_full().bg(rgb(0xffbd2e)))
                                 .child(div().size(px(4.)).rounded_full().bg(rgb(0x27c93f)))

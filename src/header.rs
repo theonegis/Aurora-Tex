@@ -5,44 +5,17 @@ use gpui_component::tooltip::Tooltip;
 pub const HEIGHT: f32 = 40.;
 
 impl Settings {
-    // Aurora gradient stops; opaque here so contrast checks stay exact.
-    fn header_stops(&self, active: bool) -> [Rgba; 2] {
+    pub fn caption(&self) -> crate::caption::Caption {
+        let mut palette = crate::caption::Caption::new(
+            self.dark(),
+            (self.theme != 4).then(|| rgb(crate::settings::THEMES[self.theme].1)),
+        );
         if !self.mica {
-            return [rgb(if self.dark() { 0x232326 } else { 0xfafafc }); 2];
+            palette.tint = palette.dock;
         }
-        let accent = self.accent();
-        let mut neighbor = Hsla::from(accent);
-        neighbor.h = (neighbor.h + 0.10).fract();
-        let strength = if active { 1. } else { 0.32 };
-        let (base, left, right) = if self.dark() {
-            (rgb(0x1f2026), 0.14, 0.08)
-        } else {
-            (rgb(0xf6f7fb), 0.11, 0.06)
-        };
-        [
-            base.blend(Rgba {
-                a: left * strength,
-                ..accent
-            }),
-            base.blend(Rgba {
-                a: right * strength,
-                ..neighbor.into()
-            }),
-        ]
+        palette
     }
-    pub fn header_background(&self, active: bool) -> Background {
-        let [mut left, mut right] = self.header_stops(active);
-        if cfg!(target_os = "macos") && self.mica {
-            let alpha = if self.dark() { 0.88 } else { 0.86 };
-            left.a = alpha;
-            right.a = alpha;
-        }
-        linear_gradient(
-            108.,
-            linear_color_stop(left, 0.),
-            linear_color_stop(right, 1.),
-        )
-    }
+
     pub fn header_accent(&self) -> Rgba {
         if self.dark() {
             self.accent()
@@ -95,43 +68,17 @@ impl Chrome {
 
 impl Workspace {
     pub fn header(&self, tools: Div, w: &Window) -> Div {
-        let s = self.style_settings();
-        let radius = gpui_component::window_content_radius(w);
-        let sheen = if s.dark() { 0xffffff0e } else { 0xffffff52 };
-        let stroke = if s.dark() { 0xffffff1c } else { 0x00000016 };
-        let catchlight = if s.dark() { 0xffffff1a } else { 0xffffffb8 };
+        let palette = self.style_settings().caption();
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .relative()
             .h(px(HEIGHT))
-            .rounded_t(radius)
-            .bg(s.header_background(w.is_window_active()))
-            .when(s.mica, |v| {
-                v.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .rounded_t(radius)
-                        .bg(linear_gradient(
-                            180.,
-                            linear_color_stop(rgba(sheen), 0.),
-                            linear_color_stop(rgba(0xffffff00), 1.),
-                        )),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left(radius)
-                        .right(radius)
-                        .h(px(1.))
-                        .bg(rgba(catchlight)),
-                )
-            })
-            .child(tools.border_b_1().border_color(rgba(stroke)))
+            .rounded_t(gpui_component::window_content_radius(w))
+            .bg(palette.background())
+            .child(tools.border_b_1().border_color(palette.edge))
     }
+
     // Limit dragging to the blank region, keeping all tool buttons independent.
     pub fn header_space(&self, chrome: Chrome, window: &Window, cx: &Context<Self>) -> Div {
         div()
@@ -330,24 +277,25 @@ mod tests {
                     ratio(fill, rgb(if s.dark() { 0x182534 } else { 0xffffff })) >= 4.5,
                     "{theme} {appearance:?} primary"
                 );
-                assert_ne!(s.header_stops(true), s.header_stops(false));
-                for active in [true, false] {
-                    for stop in s.header_stops(active) {
-                        assert!(ratio(icon, stop) >= 4.5, "{theme} {appearance:?} icon");
-                        let hover = stop.blend(gpui::Rgba {
-                            a: 0.20,
-                            ..s.accent()
-                        });
-                        assert!(
-                            ratio(fill, hover) >= 3.0,
-                            "{theme} {appearance:?} hover {}",
-                            ratio(fill, hover)
-                        );
-                    }
+                let palette = s.caption();
+                for stop in [palette.tint, palette.dock] {
+                    assert!(ratio(icon, stop) >= 4.5, "{theme} {appearance:?} icon");
+                    assert!(
+                        ratio(palette.ink, stop) >= 4.5,
+                        "{theme} {appearance:?} title"
+                    );
+                    let hover = stop.blend(gpui::Rgba {
+                        a: 0.20,
+                        ..s.accent()
+                    });
+                    assert!(
+                        ratio(fill, hover) >= 3.0,
+                        "{theme} {appearance:?} hover {}",
+                        ratio(fill, hover)
+                    );
                 }
                 s.mica = false;
-                assert_eq!(s.header_stops(true), s.header_stops(false));
-                assert_eq!(s.header_stops(true)[0], s.header_stops(true)[1]);
+                assert_eq!(s.caption().tint, s.caption().dock);
             }
         }
     }

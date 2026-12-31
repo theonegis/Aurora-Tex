@@ -6,6 +6,7 @@ mod documents;
 mod library;
 mod search;
 use documents::Document;
+mod caption;
 mod engine;
 mod header;
 mod icons;
@@ -1360,7 +1361,7 @@ fn main() {
                 #[cfg(target_os = "linux")]
                 window_decorations: Some(WindowDecorations::Client),
                 #[cfg(target_os = "macos")]
-                window_background: WindowBackgroundAppearance::Blurred,
+                window_background: WindowBackgroundAppearance::Opaque,
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
