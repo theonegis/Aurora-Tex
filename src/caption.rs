@@ -1,10 +1,7 @@
 // Adapted from BiliMusic's desktop Palette and title_bar.
 // Required Notice: Copyright (c) 2026 Zhenyu Tan. BiliMusic was originally
 // created by Zhenyu Tan (https://github.com/theonegis/BiliMusic).
-use gpui::{
-    div, img, linear_color_stop, linear_gradient, px, rgb, Background, Div, FontWeight, Hsla,
-    ImageSource, ObjectFit, ParentElement, Rgba, Styled, StyledImage,
-};
+use gpui::{linear_color_stop, linear_gradient, rgb, Background, Hsla, Rgba};
 
 pub struct Caption {
     pub tint: Rgba,
@@ -43,24 +40,6 @@ impl Caption {
             linear_color_stop(self.tint, 0.),
             linear_color_stop(self.dock, 1.),
         )
-    }
-
-    pub fn brand(&self, logo: ImageSource, name: &'static str, label: bool) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .gap(px(8.))
-            .text_color(self.ink)
-            .text_size(px(14.))
-            .font_weight(FontWeight::BOLD)
-            .child(
-                img(logo)
-                    .size(px(24.))
-                    .flex_shrink_0()
-                    .object_fit(ObjectFit::Contain),
-            )
-            .children(label.then_some(name))
     }
 }
 

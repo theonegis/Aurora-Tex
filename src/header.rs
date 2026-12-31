@@ -76,6 +76,7 @@ impl Workspace {
             .h(px(HEIGHT))
             .rounded_t(gpui_component::window_content_radius(w))
             .bg(palette.background())
+            .text_color(palette.ink)
             .child(tools.border_b_1().border_color(palette.edge))
     }
 

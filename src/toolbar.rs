@@ -162,17 +162,7 @@ impl Workspace {
         let mac = cfg!(target_os = "macos");
         let left = chrome.left_inset(w);
         let reserved = left - 12.;
-        let available = workbench::content_width(w) - reserved;
-        // Collapse the wordmark first and preserve the drag gaps at minimum width.
-        let show_name = self.preferences || self.active.is_none() || available >= 1120.;
-        let brand_width = if show_name {
-            124.
-        } else if available >= 984. {
-            40.
-        } else {
-            0.
-        };
-        let width = available - brand_width;
+        let width = workbench::content_width(w) - reserved;
         let compact = width
             < if chrome == Chrome::Windows {
                 1090.
@@ -187,7 +177,7 @@ impl Workspace {
         } else {
             32.
         };
-        let roomy = width >= 1050.;
+        let roomy = width >= 1160.;
         let tool = |path, tip, cmd| self.icon(path, tip, cmd, cx).w(px(cell));
         let gap = px(if compact { 3. } else { 7. });
         let shell = |bar: Div| {
@@ -198,23 +188,6 @@ impl Workspace {
         let bar = row()
             .debug_selector(|| "header".into())
             .h(px(HEIGHT))
-            .when(brand_width > 0., |bar| {
-                bar.child(
-                    self.header_space(chrome, w, cx)
-                        .debug_selector(|| "header-brand".into())
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .flex_basis(px(brand_width))
-                        .when(!self.preferences && self.active.is_some(), |area| {
-                            area.pl(px(12.))
-                        })
-                        .child(
-                            s.caption()
-                                .brand(crate::icons::app_logo(), "AuroraTex", show_name),
-                        ),
-                )
-            })
             .gap(gap)
             .flex_shrink_0();
         if self.preferences {
@@ -792,14 +765,7 @@ mod tests {
             let layout = cx.debug_bounds("layout-group").unwrap();
             let edit = cx.debug_bounds("editing-group").unwrap();
             let export = cx.debug_bounds("icon-tabler/file-download").unwrap();
-            // GPUI keeps old debug bounds after a resize. Measure the live file group.
-            let files = cx.debug_bounds("file-group").unwrap();
-            let center = (width + f32::from(files.left()) - 12.) / 2.;
-            if width > 1200. {
-                let brand = cx.debug_bounds("header-brand").unwrap();
-                assert!(brand.right() <= files.left());
-                assert_eq!(brand.size.width, px(124.));
-            }
+            let center = width / 2. + if cfg!(target_os = "macos") { 38. } else { 0. };
             assert!((edit.center().x - px(center)).abs() <= px(1.), "{edit:?}");
             assert!(export.right() < edit.left() && edit.right() < layout.left());
 
