@@ -2,10 +2,13 @@ use crate::{settings::Settings, Workspace};
 use gpui::{prelude::FluentBuilder, *};
 use gpui_component::{tooltip::Tooltip, InteractiveElementExt};
 
-pub const HEIGHT: f32 = 46.;
-const MAC_TITLE: f32 = 32.;
+pub const MAC_TITLE: f32 = 30.;
 
 impl Settings {
+    fn mac_title_background(&self) -> Rgba {
+        rgb(if self.dark() { 0x141519 } else { 0xdfe3e9 })
+    }
+
     // Aurora gradient stops; opaque here so contrast checks stay exact.
     fn header_stops(&self, active: bool) -> [Rgba; 2] {
         if !self.mica {
@@ -71,7 +74,19 @@ pub enum Chrome {
 }
 
 impl Chrome {
-    pub fn title_height(self, window: &Window) -> f32 {
+    pub fn toolbar_height(self) -> f32 {
+        if self == Self::Mac {
+            40.
+        } else {
+            46.
+        }
+    }
+
+    pub fn header_height(self, window: &Window) -> f32 {
+        self.title_height(window) + self.toolbar_height()
+    }
+
+    fn title_height(self, window: &Window) -> f32 {
         if self == Self::Mac && !window.is_fullscreen() {
             MAC_TITLE
         } else {
@@ -101,13 +116,13 @@ impl Workspace {
         let sheen = if s.dark() { 0xffffff12 } else { 0xffffff78 };
         let stroke = if s.dark() { 0xffffff1c } else { 0x00000016 };
         let catchlight = if s.dark() { 0xffffff1a } else { 0xffffffb8 };
-        // One continuous background under both rows. AppKit owns the traffic lights.
+        // AppKit owns the traffic lights. Keep the material visible on the tools only.
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .relative()
-            .h(px(HEIGHT + title))
+            .h(px(chrome.header_height(w)))
             .rounded_t(radius)
             .bg(s.header_background(w.is_window_active()))
             .when(s.mica, |v| {
@@ -139,16 +154,23 @@ impl Workspace {
                         .debug_selector(|| "mac-title".into())
                         .flex()
                         .h(px(title))
+                        .rounded_t(radius)
+                        .bg(s.mac_title_background())
+                        .border_b_1()
+                        .border_color(rgba(if s.dark() { 0xffffff30 } else { 0x00000030 }))
                         .items_center()
                         .justify_center()
                         .flex_shrink_0()
                         .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(self.icon_ink())
-                        .opacity(if w.is_window_active() { 0.9 } else { 0.5 })
                         .window_control_area(WindowControlArea::Drag)
                         .on_double_click(|_, w, _| w.titlebar_double_click())
-                        .child("AuroraTex"),
+                        .child(
+                            div()
+                                .opacity(if w.is_window_active() { 0.9 } else { 0.5 })
+                                .child("AuroraTex"),
+                        ),
                 )
             })
             .child(tools.border_b_1().border_color(rgba(stroke)))
@@ -205,7 +227,11 @@ impl Workspace {
         let p = self.style_settings();
         let ink = self.icon_ink();
         let btn_w = if windows_style { px(46.0) } else { px(28.0) };
-        let btn_h = if windows_style { px(HEIGHT) } else { px(28.0) };
+        let btn_h = if windows_style {
+            px(chrome.toolbar_height())
+        } else {
+            px(28.0)
+        };
         let radius = if windows_style { px(0.0) } else { px(999.0) };
         let icon_size = if windows_style { px(12.0) } else { px(14.0) };
         let gap = if windows_style { px(0.0) } else { px(6.0) };
@@ -305,7 +331,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{glyph, Chrome, HEIGHT};
+    use super::{glyph, Chrome};
     use crate::{icons::Assets, Workspace};
     use gpui::{px, rgb, AppContext, AssetSource, Styled, TestAppContext};
     use gpui_component::Root;
@@ -336,6 +362,9 @@ mod tests {
                     ..Default::default()
                 };
                 let icon = rgb(if s.dark() { 0xe0e7f0 } else { 0x34495e });
+                let title = s.mac_title_background();
+                assert!(ratio(icon, title) >= 4.5);
+                assert!(ratio(title, s.header_stops(false)[0]) >= 1.1);
                 let fill = s.header_accent();
                 assert!(
                     ratio(fill, rgb(if s.dark() { 0x182534 } else { 0xffffff })) >= 4.5,
@@ -444,7 +473,10 @@ mod tests {
             let files = cx.debug_bounds("file-group").unwrap();
             assert!(files.size.width <= px(128.) && files.size.height <= px(34.));
             let header = cx.debug_bounds("header").unwrap();
-            assert_eq!(header.size.height, px(HEIGHT));
+            assert_eq!(
+                header.size.height,
+                px(if chrome == Chrome::Mac { 40. } else { 46. })
+            );
             let edit = cx.debug_bounds("editing-group").unwrap();
             assert!(
                 (edit.center().x - header.center().x).abs() <= px(1.),

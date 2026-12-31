@@ -1,6 +1,6 @@
 //! Shared control geometry for the header, pane strips and preferences.
 use super::*;
-use crate::header::{Chrome, HEIGHT};
+use crate::header::Chrome;
 use crate::view::{row, spacer};
 use gpui::prelude::FluentBuilder;
 use gpui_component::tooltip::Tooltip;
@@ -179,7 +179,7 @@ impl Workspace {
         };
         let bar = row()
             .debug_selector(|| "header".into())
-            .h(px(HEIGHT))
+            .h(px(chrome.toolbar_height()))
             .gap(gap)
             .flex_shrink_0();
         if self.preferences {
