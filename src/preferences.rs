@@ -24,9 +24,9 @@ impl Category {
             Self::Appearance => ("外观", "tabler/palette"),
             Self::Editor => ("编辑器", "tabler/letter-case"),
             Self::Ai => ("AI 写作", "tabler/sparkles"),
-            Self::Markdown => ("Markdown", "simple/markdown"),
-            Self::Typst => ("Typst", "simple/typst"),
-            Self::Latex => ("LaTeX", "simple/latex"),
+            Self::Markdown => ("Markdown", Format::Markdown.badge_style().0),
+            Self::Typst => ("Typst", Format::Typst.badge_style().0),
+            Self::Latex => ("LaTeX", Format::Latex.badge_style().0),
             Self::About => ("关于 AuroraTex", "tabler/info-circle"),
         }
     }

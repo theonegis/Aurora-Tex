@@ -23,12 +23,16 @@ pub enum Panel {
 }
 
 impl Format {
+    pub(crate) fn badge_style(self) -> (&'static str, u32) {
+        match self {
+            Self::Markdown => ("tabler/markdown", 0x448ad2),
+            Self::Typst => ("formats/typst", 0x219b96),
+            Self::Latex => ("formats/latex", 0x9270d9),
+        }
+    }
+
     pub fn badge(self) -> Svg {
-        let (path, color) = match self {
-            Self::Markdown => ("simple/markdown", 0x448ad2),
-            Self::Typst => ("simple/typst", 0x219b96),
-            Self::Latex => ("simple/latex", 0x9270d9),
-        };
+        let (path, color) = self.badge_style();
         glyph(path, 21., rgb(color))
     }
 }

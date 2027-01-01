@@ -55,8 +55,7 @@ install -Dm644 packaging/aurora-tex.desktop "$root/usr/share/applications/aurora
 licenses="$root/usr/share/doc/aurora-tex"
 install -Dm644 LICENSE COMMERCIAL-LICENSE.md -t "$licenses"
 install -m644 assets/tabler/LICENSE "$licenses/Tabler-Icons-LICENSE"
-install -m644 assets/lucide/LICENSE "$licenses/Lucide-LICENSE"
-install -m644 assets/simple/LICENSE "$licenses/Simple-Icons-LICENSE"
+install -m644 vendor/gpui-component/LICENSE-APACHE "$licenses/GPUI-Component-LICENSE"
 if [[ $family == deb ]]; then
     arch=$(dpkg --print-architecture)
     # Ubuntu's desktop installer requires Installed-Size. Count the payload

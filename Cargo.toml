@@ -21,7 +21,6 @@ similar = "2.7"
 dirs = "5"
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
 gpui-component = { path = "vendor/gpui-component", version = "=0.5.1" }
-gpui-component-assets = "=0.5.1"
 pulldown-cmark = "0.13"
 rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "async-std"] }
 serde = { version = "1", features = ["derive"] }

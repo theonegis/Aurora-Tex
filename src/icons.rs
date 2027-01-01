@@ -3,12 +3,17 @@ use std::borrow::Cow;
 
 const APP_LOGO: &str = "branding/aurora-tex.svg";
 
-// Compile the selected upstream SVGs into the binary on all platforms.
+// Map GPUI Component's icon paths to the same embedded SVGs used by the app.
 macro_rules! icons {
-    ($($path:literal),* $(,)?) => {
-        pub const ICONS: &[(&str,&[u8])] = &[
+    ($($path:literal $(=> $($alias:literal)|+)?),* $(,)?) => {
+        pub const ICONS: &[(&str, &[u8])] = &[
             (APP_LOGO, include_bytes!("../packaging/aurora-tex.svg")),
-            $(($path,include_bytes!(concat!("../assets/",$path,".svg"))),)*
+            $(($path, include_bytes!(concat!("../assets/", $path, ".svg"))),)*
+        ];
+        const WIDGET_ICONS: &[(&str, &str)] = &[
+            $(
+                $( $((concat!("icons/", $alias, ".svg"), $path),)+ )?
+            )*
         ];
     }
 }
@@ -175,84 +180,132 @@ icons!(
     "math/154",
     // Tabler Icons v3.63.0, outline set (MIT, assets/tabler/LICENSE).
     "tabler/alert-circle",
-    "tabler/alert-triangle",
-    "tabler/arrow-left",
-    "tabler/arrow-right",
+    "tabler/alert-triangle" => "triangle-alert",
+    "tabler/arrow-back-up" => "undo" | "undo-2",
+    "tabler/arrow-down" => "arrow-down",
+    "tabler/arrow-forward-up" => "redo" | "redo-2",
+    "tabler/arrow-left" => "arrow-left",
+    "tabler/arrow-right" => "arrow-right",
+    "tabler/arrow-up" => "arrow-up",
+    "tabler/arrows-diagonal" => "resize-corner",
     "tabler/arrows-maximize",
     "tabler/arrows-minimize",
     "tabler/article",
+    "tabler/asterisk" => "asterisk",
+    "tabler/backspace" => "delete",
+    "tabler/bell" => "bell",
     "tabler/blockquote",
     "tabler/bold",
-    "tabler/book",
+    "tabler/book" => "book-open",
+    "tabler/brand-github" => "github",
+    "tabler/buildings" => "building-2",
     "tabler/bulb",
-    "tabler/check",
-    "tabler/chevron-down",
-    "tabler/chevron-left",
-    "tabler/chevron-right",
-    "tabler/chevron-up",
-    "tabler/circle-check",
-    "tabler/circle-x",
+    "tabler/calendar" => "calendar",
+    "tabler/chart-pie" => "chart-pie",
+    "tabler/check" => "check",
+    "tabler/chevron-down" => "chevron-down",
+    "tabler/chevron-left" => "chevron-left",
+    "tabler/chevron-right" => "chevron-right",
+    "tabler/chevron-up" => "chevron-up",
+    "tabler/circle-check" => "circle-check",
+    "tabler/circle-x" => "circle-x",
     "tabler/code",
-    "tabler/copy",
+    "tabler/copy" => "copy",
     "tabler/device-desktop",
     "tabler/device-floppy",
-    "tabler/external-link",
-    "tabler/eye",
-    "tabler/eye-off",
-    "tabler/file",
+    "tabler/dots-vertical" => "ellipsis-vertical",
+    "tabler/dots" => "ellipsis",
+    "tabler/external-link" => "external-link",
+    "tabler/eye-off" => "eye-off",
+    "tabler/eye" => "eye",
     "tabler/file-code",
     "tabler/file-download",
     "tabler/file-pencil",
     "tabler/file-plus",
     "tabler/file-text",
     "tabler/file-type-pdf",
+    "tabler/file" => "file",
     "tabler/flask",
     "tabler/focus-2",
-    "tabler/folder-open",
-    "tabler/heart",
+    "tabler/folder-open" => "folder-open",
+    "tabler/folder" => "folder" | "folder-closed",
+    "tabler/frame" => "frame",
+    "tabler/heart-off" => "heart-off",
+    "tabler/heart" => "heart",
     "tabler/id",
+    "tabler/inbox" => "inbox",
     "tabler/indent-increase",
-    "tabler/info-circle",
+    "tabler/info-circle" => "info",
     "tabler/italic",
     "tabler/language",
-    "tabler/layout-sidebar",
-    "tabler/layout-sidebar-right",
-    "tabler/letter-case",
-    "tabler/link",
+    "tabler/layout-bottombar-expand" => "panel-bottom-open",
+    "tabler/layout-bottombar" => "panel-bottom",
+    "tabler/layout-dashboard" => "layout-dashboard",
+    "tabler/layout-sidebar-left-collapse" => "panel-left-close",
+    "tabler/layout-sidebar-left-expand" => "panel-left-open",
+    "tabler/layout-sidebar-right-collapse" => "panel-right-close",
+    "tabler/layout-sidebar-right-expand" => "panel-right-open",
+    "tabler/layout-sidebar-right" => "panel-right",
+    "tabler/layout-sidebar" => "panel-left",
+    "tabler/letter-case" => "a-large-small" | "case-sensitive",
     "tabler/link-off",
+    "tabler/link",
     "tabler/list-numbers",
     "tabler/list-search",
     "tabler/list-tree",
-    "tabler/loader-2",
+    "tabler/loader-2" => "loader" | "loader-circle",
+    "tabler/map" => "map",
+    "tabler/markdown",
     "tabler/math-function",
+    "tabler/maximize" => "maximize",
+    "tabler/menu" => "menu",
     "tabler/message-code",
-    "tabler/minus",
-    "tabler/moon",
+    "tabler/minimize" => "minimize",
+    "tabler/minus" => "dash" | "minus",
+    "tabler/moon" => "moon",
     "tabler/package",
-    "tabler/palette",
+    "tabler/palette" => "palette",
     "tabler/photo",
     "tabler/player-play",
-    "tabler/plus",
+    "tabler/plus" => "plus",
+    "tabler/pointer" => "inspector",
     "tabler/presentation",
     "tabler/prompt",
     "tabler/refresh",
-    "tabler/replace",
+    "tabler/replace" => "replace",
+    "tabler/robot" => "bot",
     "tabler/school",
-    "tabler/search",
-    "tabler/settings",
+    "tabler/search" => "search",
+    "tabler/selector" => "chevrons-up-down",
+    "tabler/settings-2" => "settings-2",
+    "tabler/settings" => "settings",
+    "tabler/sort-ascending" => "sort-ascending",
+    "tabler/sort-descending" => "sort-descending",
     "tabler/sparkles",
-    "tabler/star",
-    "tabler/star-off",
+    "tabler/stack-2" => "gallery-vertical-end",
+    "tabler/star-off" => "star-off",
+    "tabler/star" => "star",
+    "tabler/sun" => "sun",
     "tabler/switch-horizontal",
     "tabler/table",
+    "tabler/terminal-2" => "square-terminal",
     "tabler/text-plus",
+    "tabler/thumb-down" => "thumbs-down",
+    "tabler/thumb-up" => "thumbs-up",
     "tabler/trash",
+    "tabler/user-circle" => "circle-user",
+    "tabler/user" => "user",
     "tabler/viewport-wide",
-    "tabler/world",
-    "tabler/x",
-    "simple/markdown",
-    "simple/typst",
-    "simple/latex",
+    "tabler/world" => "globe",
+    "tabler/x" => "close",
+    // Original AuroraTex format marks on the same 24 px grid.
+    "formats/latex",
+    "formats/typst",
+    // Original Windows window buttons from gpui-component-assets 0.5.1.
+    "window-controls/windows/window-close" => "window-close",
+    "window-controls/windows/window-maximize" => "window-maximize",
+    "window-controls/windows/window-minimize" => "window-minimize",
+    "window-controls/windows/window-restore" => "window-restore",
 );
 
 pub fn app_logo() -> gpui::ImageSource {
@@ -263,42 +316,83 @@ pub fn app_logo() -> gpui::ImageSource {
 pub struct Assets;
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        // GPUI Component uses its own icon paths for find, replace and password fields.
-        if let Some(name) = path
-            .strip_prefix("icons/")
-            .and_then(|s| s.strip_suffix(".svg"))
-        {
-            let name = match name {
-                "case-sensitive" => "letter-case",
-                "close" => "x",
-                "panel-left" => "layout-sidebar",
-                "panel-right" => "layout-sidebar-right",
-                "triangle-alert" => "alert-triangle",
-                "loader" | "loader-circle" => "loader-2",
-                "info" => "info-circle",
-                name => name,
+        let key = if path.starts_with("icons/") {
+            let Some((_, key)) = WIDGET_ICONS.iter().find(|(alias, _)| *alias == path) else {
+                return Ok(None);
             };
-            if let Some((_, bytes)) = ICONS
-                .iter()
-                .find(|(p, _)| p.strip_prefix("tabler/") == Some(name))
-            {
-                return Ok(Some(Cow::Borrowed(bytes)));
-            }
-        }
-        if let Some((_, bytes)) = ICONS.iter().find(|(name, _)| *name == path) {
-            return Ok(Some(Cow::Borrowed(bytes)));
-        }
-        gpui_component_assets::Assets.load(path)
+            *key
+        } else {
+            path
+        };
+        Ok(ICONS
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
+
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
-        let mut items = gpui_component_assets::Assets.list(path)?;
-        items.extend(
-            ICONS
-                .iter()
-                .filter(|(key, _)| key.starts_with(path))
-                .map(|(key, _)| SharedString::from(*key)),
-        );
-        Ok(items)
+        Ok(ICONS
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(WIDGET_ICONS.iter().map(|(alias, _)| *alias))
+            .filter(|name| name.starts_with(path))
+            .map(SharedString::from)
+            .collect())
+    }
+}
+
+#[test]
+fn component_icons_resolve_without_a_fallback_bundle() {
+    use std::collections::BTreeSet;
+
+    let paths = Assets.list("icons/").unwrap();
+    let unique: BTreeSet<_> = paths.iter().map(|path| path.as_ref()).collect();
+    assert_eq!(unique.len(), paths.len());
+    // GPUI Component declares these paths in its IconNamed implementation.
+    let source = include_str!("../vendor/gpui-component/src/icon.rs");
+    let names = regex::Regex::new(r#"Self::\w+\s*=>\s*"(icons/[^"]+\.svg)""#).unwrap();
+    let expected: BTreeSet<_> = names
+        .captures_iter(source)
+        .map(|capture| capture.get(1).unwrap().as_str())
+        .collect();
+    assert_eq!(unique, expected);
+    for &(alias, target) in WIDGET_ICONS {
+        let prefix = if alias.starts_with("icons/window-") {
+            "window-controls/windows/"
+        } else {
+            "tabler/"
+        };
+        assert!(target.starts_with(prefix), "{alias} -> {target}");
+        assert!(Assets.load(alias).unwrap().is_some(), "{alias}");
+    }
+}
+
+#[test]
+fn format_marks_keep_their_colors_and_small_size_detail() {
+    use crate::Format;
+    use resvg::{tiny_skia, usvg};
+
+    for (format, color) in [
+        (Format::Markdown, 0x448ad2),
+        (Format::Typst, 0x219b96),
+        (Format::Latex, 0x9270d9),
+    ] {
+        let (key, ink) = format.badge_style();
+        assert_eq!(ink, color);
+        let svg = Assets.load(key).unwrap().unwrap();
+        let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).unwrap();
+        assert_eq!((tree.size().width(), tree.size().height()), (24., 24.));
+        for size in [15, 17, 19, 21] {
+            let mut pixmap = tiny_skia::Pixmap::new(size, size).unwrap();
+            let scale = size as f32 / 24.;
+            resvg::render(
+                &tree,
+                tiny_skia::Transform::from_scale(scale, scale),
+                &mut pixmap.as_mut(),
+            );
+            let ink = pixmap.pixels().iter().filter(|p| p.alpha() >= 128).count();
+            assert!(ink >= size as usize, "{key} too faint at {size}px");
+        }
     }
 }
 
