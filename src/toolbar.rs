@@ -179,6 +179,17 @@ impl Workspace {
         };
         let roomy = width >= 1160.;
         let tool = |path, tip, cmd| self.icon(path, tip, cmd, cx).w(px(cell));
+        let palette_button = || {
+            tool(
+                "tabler/prompt",
+                if mac {
+                    "命令面板  ⌘K"
+                } else {
+                    "命令面板  Ctrl+K"
+                },
+                CommandPalette,
+            )
+        };
         let gap = px(if compact { 3. } else { 7. });
         let shell = |bar: Div| {
             bar.when(matches!(chrome, Chrome::Windows | Chrome::Linux), |bar| {
@@ -234,15 +245,7 @@ impl Workspace {
                             ))
                         },
                     )
-                    .child(tool(
-                        "tabler/prompt",
-                        if mac {
-                            "命令面板  ⌘K"
-                        } else {
-                            "命令面板  Ctrl+K"
-                        },
-                        CommandPalette,
-                    ))
+                    .child(palette_button())
                     .child(tool(
                         "tabler/settings",
                         if mac {
@@ -351,25 +354,7 @@ impl Workspace {
                         }),
                     )
                 })
-                .child(
-                    tool(
-                        "tabler/prompt",
-                        if mac {
-                            "命令面板  ⌘K"
-                        } else {
-                            "命令面板  Ctrl+K"
-                        },
-                        CommandPalette,
-                    )
-                    .when(roomy, |v| {
-                        v.w(px(if mac { 55. } else { 70. }))
-                            .gap_1()
-                            .text_size(px(11.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(self.icon_ink())
-                            .child(if mac { "⌘K" } else { "Ctrl+K" })
-                    }),
-                );
+                .child(palette_button());
             let layout = self
                 .joined(
                     30.,
@@ -759,8 +744,9 @@ mod tests {
             let command = cx.debug_bounds("icon-tabler/prompt").unwrap();
             assert!(math.right() <= insert.left() && insert.right() < ai.left());
             assert!(ai.right() <= command.left());
+            assert_eq!(command.size, insert.size);
             if width > 1200. {
-                assert!(ai.size.width > math.size.width && command.size.width > math.size.width);
+                assert!(ai.size.width > math.size.width);
             }
             let layout = cx.debug_bounds("layout-group").unwrap();
             let edit = cx.debug_bounds("editing-group").unwrap();
@@ -791,6 +777,17 @@ mod tests {
             cx.simulate_click(paper.center(), Default::default());
             cx.update(|_, cx| assert_eq!(view.read(cx).panels, [true, true, true]));
         }
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+            "cmd-k"
+        } else {
+            "ctrl-k"
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(view.read(cx).palette.is_some()));
+        let command = cx.debug_bounds("icon-tabler/prompt").unwrap();
+        cx.simulate_click(command.center(), Default::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| assert!(view.read(cx).palette.is_none()));
         let a = cx.debug_bounds("engine-choice").unwrap();
         let b = cx.debug_bounds("compile-mode").unwrap();
         assert_eq!(a.right(), b.left());

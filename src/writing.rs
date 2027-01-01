@@ -1,12 +1,32 @@
 //! Writing helpers: cross-format inline formatting, structured snippets, visual table grid,
 //! floating selection toolbar, command palette, word statistics, and tab/file utilities.
+pub mod objects;
+mod paragraph;
 use super::*;
 use crate::{
     header::glyph,
     view::{column, row, spacer},
 };
 use gpui::prelude::FluentBuilder;
-use gpui_component::tooltip::Tooltip;
+use gpui_component::{tooltip::Tooltip, Sizable};
+use paragraph::{Marker, ALIGNMENTS, BULLETS, NUMBERS};
+
+pub struct TablePicker {
+    fields: [Entity<InputState>; 2],
+    hover: Option<(usize, usize)>,
+    error: Option<String>,
+    _events: Vec<Subscription>,
+}
+
+impl TablePicker {
+    fn size(&self, cx: &App) -> Option<(usize, usize)> {
+        let [rows, cols] = self
+            .fields
+            .each_ref()
+            .map(|f| f.read(cx).value().parse::<usize>().unwrap_or(0));
+        objects::valid_size(rows, cols).then_some((rows, cols))
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InlineFormat {
@@ -24,7 +44,8 @@ pub enum BlockSnippet {
     MathBlock,
     CodeBlock,
     Quote,
-    BulletList,
+    List(Marker),
+    Align(paragraph::Alignment),
     CrossRef,
 }
 
@@ -184,70 +205,6 @@ fn toggle_comment(format: Format, text: &str) -> String {
     }
 }
 
-pub fn table_snippet(format: Format, rows: usize, cols: usize) -> String {
-    let rows = rows.clamp(1, 10);
-    let cols = cols.clamp(1, 10);
-    match format {
-        Format::Markdown => {
-            let mut out = String::new();
-            out.push('|');
-            for c in 1..=cols {
-                out.push_str(&format!(" 列{c} |"));
-            }
-            out.push('\n');
-            out.push('|');
-            for _ in 0..cols {
-                out.push_str(" --- |");
-            }
-            for r in 1..=rows {
-                out.push_str("\n|");
-                for c in 1..=cols {
-                    out.push_str(&format!(" {r}-{c} |"));
-                }
-            }
-            out.push('\n');
-            out
-        }
-        Format::Typst => {
-            let mut out = format!("#table(\n  columns: {cols},\n  align: left,\n");
-            let headers = (1..=cols)
-                .map(|c| format!("[*列{c}*]"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.push_str(&format!("  {headers},\n"));
-            for r in 1..=rows {
-                let cells = (1..=cols)
-                    .map(|c| format!("[{r}-{c}]"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                out.push_str(&format!("  {cells},\n"));
-            }
-            out.push_str(")\n");
-            out
-        }
-        Format::Latex => {
-            let spec = "l".repeat(cols);
-            let mut out = format!(
-                "\\begin{{table}}[htbp]\n  \\centering\n  \\caption{{表格标题}}\n  \\begin{{tabular}}{{{spec}}}\n    \\toprule\n"
-            );
-            let headers = (1..=cols)
-                .map(|c| format!("列{c}"))
-                .collect::<Vec<_>>()
-                .join(" & ");
-            out.push_str(&format!("    {headers} \\\\\n    \\midrule\n"));
-            for r in 1..=rows {
-                let cells = (1..=cols)
-                    .map(|c| format!("{r}-{c}"))
-                    .collect::<Vec<_>>()
-                    .join(" & ");
-                out.push_str(&format!("    {cells} \\\\\n"));
-            }
-            out.push_str("    \\bottomrule\n  \\end{tabular}\n\\end{table}\n");
-            out
-        }
-    }
-}
-
 fn relative_path(base_dir: &Path, target: &Path) -> PathBuf {
     let base_parts: Vec<_> = base_dir.components().collect();
     let target_parts: Vec<_> = target.components().collect();
@@ -269,24 +226,6 @@ fn relative_path(base_dir: &Path, target: &Path) -> PathBuf {
         rel.push(part);
     }
     rel
-}
-
-pub fn image_snippet(format: Format, doc_path: Option<&Path>, image_path: &Path) -> String {
-    let shown = doc_path
-        .and_then(Path::parent)
-        .map(|dir| relative_path(dir, image_path))
-        .unwrap_or_else(|| image_path.to_path_buf())
-        .to_string_lossy()
-        .replace('\\', "/");
-    match format {
-        Format::Markdown => format!("![图片说明]({shown})\n"),
-        Format::Typst => {
-            format!("#figure(\n  image(\"{shown}\", width: 80%),\n  caption: [图片说明],\n)\n")
-        }
-        Format::Latex => format!(
-            "\\begin{{figure}}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{{{shown}}}\n  \\caption{{图片说明}}\n\\end{{figure}}\n"
-        ),
-    }
 }
 
 pub fn block_snippet(format: Format, kind: BlockSnippet) -> &'static str {
@@ -317,11 +256,7 @@ pub fn block_snippet(format: Format, kind: BlockSnippet) -> &'static str {
         (Format::Typst, BlockSnippet::Quote) => "#quote(block: true)[\n  引用内容\n]\n",
         (Format::Latex, BlockSnippet::Quote) => "\\begin{quote}\n  引用内容\n\\end{quote}\n",
 
-        (Format::Markdown | Format::Typst, BlockSnippet::BulletList) => "- 列表项 1\n- 列表项 2\n",
-        (Format::Latex, BlockSnippet::BulletList) => {
-            "\\begin{itemize}\n  \\item 列表项 1\n  \\item 列表项 2\n\\end{itemize}\n"
-        }
-
+        (_, BlockSnippet::List(_) | BlockSnippet::Align(_)) => unreachable!(),
         (Format::Markdown, BlockSnippet::CrossRef) => "[@label]",
         (Format::Typst, BlockSnippet::CrossRef) => "@label",
         (Format::Latex, BlockSnippet::CrossRef) => r"\ref{label}",
@@ -421,19 +356,6 @@ impl Workspace {
             e.replace(text, w, cx);
             e.focus(w, cx);
         });
-    }
-
-    pub fn insert_image_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(img_path) = rfd::FileDialog::new()
-            .add_filter(
-                self.tr("图片"),
-                &["png", "jpg", "jpeg", "svg", "pdf", "webp"],
-            )
-            .pick_file()
-        {
-            let snippet = image_snippet(self.format, self.path.as_deref(), &img_path);
-            self.insert_text_snippet(snippet, w, cx);
-        }
     }
 
     pub fn open_external_pdf(&mut self, cx: &mut Context<Self>) -> anyhow::Result<()> {
@@ -614,7 +536,46 @@ impl Workspace {
             InsertTable(3, 3),
         );
         push(self.tr("插入图片"), "", "tabler/photo", InsertImage);
+        push(self.tr("通过 DOI 引用"), "", "tabler/book", InsertDoi);
+        push(
+            self.tr("文献库"),
+            "",
+            "tabler/book",
+            Tab(crate::Tab::Library),
+        );
+        push(
+            self.tr("无序列表"),
+            "",
+            "tabler/list-tree",
+            InsertBlock(BlockSnippet::List(Marker::Disc)),
+        );
+        push(
+            self.tr("有序列表"),
+            "",
+            "tabler/list-numbers",
+            InsertBlock(BlockSnippet::List(Marker::Decimal)),
+        );
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|d| d.format != Format::Markdown)
+        {
+            for (style, label) in ALIGNMENTS {
+                push(
+                    self.tr(label),
+                    "",
+                    "tabler/article",
+                    InsertBlock(BlockSnippet::Align(style)),
+                );
+            }
+        }
         push(self.tr("公式与符号"), "", "tabler/math-function", Math);
+        push(
+            self.tr("可视化公式"),
+            "",
+            "tabler/math-function",
+            VisualMath,
+        );
         push(
             self.tr("加粗"),
             if mac { "⌘B" } else { "Ctrl+B" },
@@ -787,95 +748,118 @@ impl Workspace {
         Some(bar)
     }
 
-    pub fn insert_panel(&self, cx: &Context<Self>) -> Div {
+    pub fn insert_open(&self) -> bool {
+        self.table_picker.is_some() || self.insertion.is_some()
+    }
+
+    pub fn open_insert_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        let source = editor.value();
+        let selection = &source[editor.selected_byte_range()];
+        let (rows, cols) = if selection.contains(['\t', '\n']) {
+            (
+                selection.lines().count().max(1),
+                selection
+                    .lines()
+                    .map(|line| line.split('\t').count())
+                    .max()
+                    .unwrap_or(1),
+            )
+        } else {
+            (3, 3)
+        };
+        let mut events = Vec::new();
+        let fields = [rows, cols].map(|value| {
+            let field = cx.new(|cx| {
+                InputState::new(w, cx)
+                    .default_value(value.to_string())
+                    .validate(|s, _| s.bytes().all(|b| b.is_ascii_digit()))
+            });
+            events.push(
+                cx.subscribe_in(
+                    &field,
+                    w,
+                    |app, field, event: &InputEvent, w, cx| match event {
+                        InputEvent::Focus => field.update(cx, |input, cx| {
+                            input.select_bytes(0..input.value().len(), w, cx)
+                        }),
+                        InputEvent::Change => {
+                            if let Some(picker) = &mut app.table_picker {
+                                picker.error = None;
+                                picker.hover = None;
+                            }
+                            cx.notify();
+                        }
+                        InputEvent::PressEnter { .. } => app.submit_table_size(None, w, cx),
+                        _ => {}
+                    },
+                ),
+            );
+            field
+        });
+        self.table_picker = Some(TablePicker {
+            fields,
+            hover: None,
+            error: None,
+            _events: events,
+        });
+        self.panels[1] = true;
+        self.preferences = false;
+    }
+
+    fn submit_table_size(
+        &mut self,
+        grid: Option<(usize, usize)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(picker) = &self.table_picker else {
+            return;
+        };
+        let Some((rows, cols)) = grid.or_else(|| picker.size(cx)) else {
+            return;
+        };
+        if let Err(err) = self.open_table(rows, cols, w, cx) {
+            if let Some(picker) = &mut self.table_picker {
+                picker.error = Some(err.to_string());
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn insert_panel(&self, picker: &TablePicker, cx: &Context<Self>) -> Div {
         let hover = self.hover_fill();
-        let tint = self.tint();
         let accent = self.style_settings().header_accent();
-        let (hr, hc) = self.nav.table_hover;
+        let heading = |label| {
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(self.muted_ink())
+                .child(self.tr(label))
+        };
+        let section = |label, controls: Div| column().gap_1().child(heading(label)).child(controls);
 
-        let mut inline_row = row().gap(px(4.));
-        for (i, (icon, label, kind)) in [
-            ("tabler/bold", "加粗", InlineFormat::Bold),
-            ("tabler/italic", "斜体", InlineFormat::Italic),
-            ("tabler/code", "代码", InlineFormat::Code),
-            ("tabler/math-function", "公式", InlineFormat::Math),
-            ("tabler/link", "链接", InlineFormat::Link),
-            ("tabler/message-code", "注释", InlineFormat::Comment),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let tip = self.tr(label);
-            inline_row = inline_row.child(
-                row()
-                    .id(("ins-inline", i))
-                    .flex_1()
-                    .h(px(32.))
-                    .gap(px(4.))
-                    .justify_center()
-                    .rounded(px(7.))
-                    .bg(self.well())
-                    .border_1()
-                    .border_color(self.line())
-                    .cursor_pointer()
-                    .hover(move |v| v.bg(hover))
-                    .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
-                    .child(glyph(icon, 15., self.icon_ink()))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.handle(Command::FormatInline(kind), w, cx)
-                    })),
-            );
-        }
-
-        let blocks = [
-            (
-                "H1",
-                "一级标题",
-                Command::InsertBlock(BlockSnippet::Heading(1)),
-            ),
-            (
-                "H2",
-                "二级标题",
-                Command::InsertBlock(BlockSnippet::Heading(2)),
-            ),
-            (
-                "H3",
-                "三级标题",
-                Command::InsertBlock(BlockSnippet::Heading(3)),
-            ),
-        ];
-        let mut h_row = row().gap(px(4.));
-        for (i, (tag, tip, cmd)) in blocks.into_iter().enumerate() {
-            let tip = self.tr(tip);
-            h_row = h_row.child(
-                row()
-                    .id(("ins-h", i))
-                    .flex_1()
-                    .h(px(30.))
-                    .justify_center()
-                    .rounded(px(7.))
-                    .bg(self.well())
-                    .border_1()
-                    .border_color(self.line())
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
-                    .hover(move |v| v.bg(hover))
-                    .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
-                    .child(tag)
-                    .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx))),
-            );
-        }
-
-        let mut struct_grid = column().gap(px(4.));
+        let mut insert = column().flex_1().gap_1().child(heading("插入"));
         for (ri, pair) in [
             [
-                ("tabler/photo", "插入图片", Command::InsertImage),
+                ("tabler/math-function", "可视化公式", Command::VisualMath),
                 (
                     "tabler/math-function",
                     "独立公式",
                     Command::InsertBlock(BlockSnippet::MathBlock),
                 ),
+            ],
+            [
+                ("tabler/photo", "插入图片", Command::InsertImage),
+                (
+                    "tabler/link",
+                    "交叉引用",
+                    Command::InsertBlock(BlockSnippet::CrossRef),
+                ),
+            ],
+            [
+                ("tabler/book", "参考文献", Command::Tab(Tab::Library)),
+                ("tabler/link", "通过 DOI 引用", Command::InsertDoi),
             ],
             [
                 (
@@ -889,32 +873,21 @@ impl Workspace {
                     Command::InsertBlock(BlockSnippet::Quote),
                 ),
             ],
-            [
-                (
-                    "tabler/list-tree",
-                    "无序列表",
-                    Command::InsertBlock(BlockSnippet::BulletList),
-                ),
-                (
-                    "tabler/link",
-                    "交叉引用",
-                    Command::InsertBlock(BlockSnippet::CrossRef),
-                ),
-            ],
         ]
         .into_iter()
         .enumerate()
         {
-            let mut r = row().gap(px(4.));
-            for (ci, (icon, label, cmd)) in pair.into_iter().enumerate() {
-                r = r.child(
+            insert = insert.child(row().gap_1().children(pair.into_iter().enumerate().map(
+                |(ci, (icon, label, cmd))| {
                     row()
                         .id(("ins-b", ri * 2 + ci))
+                        .debug_selector(move || format!("insert-item-{ri}-{ci}"))
                         .flex_1()
-                        .h(px(32.))
+                        .min_w_0()
+                        .h(px(31.))
                         .px_2()
                         .gap(px(6.))
-                        .rounded(px(7.))
+                        .rounded_md()
                         .bg(self.well())
                         .border_1()
                         .border_color(self.line())
@@ -922,91 +895,225 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(move |v| v.bg(hover))
                         .child(glyph(icon, 15., self.icon_ink()))
-                        .child(self.tr(label))
-                        .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx))),
-                );
-            }
-            struct_grid = struct_grid.child(r);
+                        .child(div().truncate().child(self.tr(label)))
+                        .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+                },
+            )));
         }
 
-        let mut table_grid = column().gap(px(3.));
+        let choice = |id: &'static str, i: usize, cmd| {
+            row()
+                .id((id, i))
+                .debug_selector(move || format!("{id}-{i}"))
+                .flex_1()
+                .h(px(31.))
+                .justify_center()
+                .cursor_pointer()
+                .hover(move |v| v.bg(hover))
+                .on_click(cx.listener(move |app, _, w, cx| app.handle(cmd, w, cx)))
+        };
+        let inline = [
+            ("tabler/bold", "加粗", InlineFormat::Bold),
+            ("tabler/italic", "斜体", InlineFormat::Italic),
+            ("tabler/code", "代码", InlineFormat::Code),
+            ("tabler/math-function", "公式", InlineFormat::Math),
+            ("tabler/link", "链接", InlineFormat::Link),
+            ("tabler/message-code", "注释", InlineFormat::Comment),
+        ];
+        let inline_row = self.choice_grid(
+            inline.len(),
+            inline
+                .into_iter()
+                .enumerate()
+                .map(|(i, (icon, tip, kind))| {
+                    let tip = self.tr(tip);
+                    choice("ins-inline", i, Command::FormatInline(kind))
+                        .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                        .child(glyph(icon, 15., self.icon_ink()))
+                }),
+        );
+        let headings = ["一级标题", "二级标题", "三级标题"];
+        let h_row = self.choice_grid(
+            headings.len(),
+            headings.into_iter().enumerate().map(|(i, tip)| {
+                let tip = self.tr(tip);
+                choice(
+                    "ins-h",
+                    i,
+                    Command::InsertBlock(BlockSnippet::Heading(i as u8 + 1)),
+                )
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .child(format!("H{}", i + 1))
+            }),
+        );
+        let mut format = column()
+            .flex_1()
+            .gap_3()
+            .child(section("文字格式", inline_row))
+            .child(section("标题级别", h_row));
+        if self.format == Format::Markdown {
+            let lists = [("有序列表", Marker::Decimal), ("无序列表", Marker::Disc)];
+            format = format.child(section(
+                "列表",
+                self.choice_grid(
+                    2,
+                    lists.into_iter().enumerate().map(|(i, (label, style))| {
+                        choice(
+                            "list-style",
+                            i,
+                            Command::InsertBlock(BlockSnippet::List(style)),
+                        )
+                        .text_xs()
+                        .child(self.tr(label))
+                    }),
+                ),
+            ));
+        } else {
+            let align = self.choice_grid(
+                ALIGNMENTS.len(),
+                ALIGNMENTS
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (style, label))| {
+                        choice("align", i, Command::InsertBlock(BlockSnippet::Align(style)))
+                            .text_xs()
+                            .child(self.tr(label))
+                    }),
+            );
+            format = format.child(section("段落对齐", align));
+            for (id, label, choices) in [
+                ("numbers", "有序列表", NUMBERS.as_slice()),
+                ("bullets", "无序列表", BULLETS.as_slice()),
+            ] {
+                let styles = self.choice_grid(
+                    choices.len(),
+                    choices.iter().enumerate().map(|(i, &(style, label))| {
+                        choice(id, i, Command::InsertBlock(BlockSnippet::List(style)))
+                            .text_sm()
+                            .child(label)
+                    }),
+                );
+                format = format.child(section(label, styles));
+            }
+            format = format.justify_between();
+        }
+
+        let manual = picker.size(cx);
+        let shown = picker.hover.or(manual);
+        let mut grid = column().gap(px(3.));
         for r in 1..=5usize {
             let mut tr = row().gap(px(3.));
             for c in 1..=6usize {
-                let lit = r <= hr && c <= hc;
+                let lit = shown
+                    .is_some_and(|(rows, cols)| rows <= 5 && cols <= 6 && r <= rows && c <= cols);
                 tr = tr.child(
                     div()
                         .id(("tbl-cell", r * 10 + c))
-                        .size(px(22.))
+                        .debug_selector(move || format!("table-{r}-{c}"))
+                        .flex_1()
+                        .h(px(20.))
                         .rounded(px(4.))
                         .border_1()
                         .border_color(if lit { accent } else { self.line() })
-                        .bg(if lit { tint } else { self.well() })
+                        .bg(if lit { self.tint() } else { self.well() })
                         .cursor_pointer()
                         .on_hover(cx.listener(move |app, hovered, _, cx| {
-                            if *hovered {
-                                app.nav.table_hover = (r, c);
+                            if let Some(picker) = &mut app.table_picker {
+                                if *hovered {
+                                    picker.hover = Some((r, c));
+                                } else if picker.hover == Some((r, c)) {
+                                    picker.hover = None;
+                                }
                                 cx.notify();
                             }
                         }))
                         .on_click(cx.listener(move |app, _, w, cx| {
-                            app.handle(Command::InsertTable(r, c), w, cx)
+                            app.submit_table_size(Some((r, c)), w, cx)
                         })),
                 );
             }
-            table_grid = table_grid.child(tr);
+            grid = grid.child(tr);
         }
-
-        column()
-            .p_3()
-            .gap_3()
-            .child(
-                column()
+        let dimensions = row()
+            .gap_2()
+            .mt_1()
+            .text_xs()
+            .children(picker.fields.iter().enumerate().map(|(i, field)| {
+                let name = if i == 0 { "table-rows" } else { "table-cols" };
+                row()
                     .gap_1()
+                    .min_w_0()
+                    .flex_1()
+                    .child(if self.style_settings().english {
+                        ["Rows", "Cols"][i]
+                    } else {
+                        ["行数", "列数"][i]
+                    })
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(self.muted_ink())
-                            .child(self.tr("行内格式")),
+                            .debug_selector(move || name.into())
+                            .min_w_0()
+                            .flex_1()
+                            .child(Input::new(field).small().tab_index(i as isize)),
                     )
-                    .child(inline_row),
-            )
+            }))
             .child(
-                column()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(self.muted_ink())
-                            .child(self.tr("结构与块")),
-                    )
-                    .child(h_row)
-                    .child(struct_grid),
-            )
-            .child(
-                column()
-                    .gap_1()
-                    .child(
-                        row()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(self.muted_ink())
-                                    .child(self.tr("插入表格")),
+                row()
+                    .id("table-next")
+                    .debug_selector(|| "table-next".into())
+                    .rounded_md()
+                    .h(px(28.))
+                    .px_2()
+                    .bg(self.tint())
+                    .text_color(accent)
+                    .child(self.tr("下一步"))
+                    .when_else(
+                        manual.is_some(),
+                        |v| {
+                            v.cursor_pointer().hover(move |v| v.bg(hover)).on_click(
+                                cx.listener(|app, _, w, cx| app.submit_table_size(None, w, cx)),
                             )
-                            .child(spacer())
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(accent)
-                                    .child(format!("{hr} × {hc}")),
-                            ),
-                    )
-                    .child(table_grid),
+                        },
+                        |v| v.opacity(0.45),
+                    ),
+            );
+        insert = insert
+            .child(
+                row()
+                    .mt_2()
+                    .child(heading("插入表格"))
+                    .child(spacer())
+                    .when_some(shown, |v, (r, c)| {
+                        v.child(
+                            div()
+                                .text_xs()
+                                .text_color(accent)
+                                .child(format!("{r} × {c}")),
+                        )
+                    }),
             )
+            .child(grid)
+            .child(dimensions);
+        let error = picker
+            .error
+            .as_deref()
+            .or_else(|| manual.is_none().then_some(self.tr(objects::SIZE_ERROR)));
+        div()
+            .flex()
+            .tab_group()
+            .p_3()
+            .gap_4()
+            .child(insert.when_some(error, |v, msg| {
+                v.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(0xcd492f))
+                        .child(msg.to_owned()),
+                )
+            }))
+            .child(format)
     }
 
     pub fn palette_panel(&self, cx: &Context<Self>) -> Div {
@@ -1194,7 +1301,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{count_words, format_inline, image_snippet, table_snippet, Format, InlineFormat};
+    use super::{count_words, format_inline, relative_path, Format, InlineFormat};
     use std::path::Path;
 
     #[test]
@@ -1236,12 +1343,11 @@ mod tests {
 
     #[test]
     fn tables_and_relative_images() {
-        assert!(table_snippet(Format::Markdown, 2, 3).contains("| --- | --- | --- |"));
-        assert!(table_snippet(Format::Typst, 2, 2).contains("columns: 2"));
-        assert!(table_snippet(Format::Latex, 2, 2).contains(r"\toprule"));
         let doc = Path::new("/tmp/paper/chapters/intro.tex");
         let img = Path::new("/tmp/paper/figures/plot.png");
-        assert!(image_snippet(Format::Latex, Some(doc), img).contains("../figures/plot.png"));
-        assert!(image_snippet(Format::Markdown, Some(doc), img).contains("../figures/plot.png"));
+        assert_eq!(
+            relative_path(doc.parent().unwrap(), img),
+            Path::new("../figures/plot.png")
+        );
     }
 }

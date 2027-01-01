@@ -1,5 +1,7 @@
 use crate::Format;
 
+pub mod visual;
+
 // Plain Markdown, LaTeX math body, Typst math body.
 pub type Formula = (&'static str, &'static str, &'static str);
 pub struct Section {
@@ -218,33 +220,7 @@ pub fn snippet(index: usize, format: Format, before: &str) -> String {
     } else {
         typst
     };
-    let mut math = false;
-    let mut escaped = false;
-    let mut chars = before.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if ch == '\\' {
-            if format == Format::Latex {
-                match chars.peek() {
-                    Some('[' | '(') => math = true,
-                    Some(']' | ')') => math = false,
-                    _ => {}
-                }
-            }
-            escaped = true;
-            continue;
-        }
-        if ch == '$' {
-            if chars.peek() == Some(&'$') {
-                chars.next();
-            }
-            math = !math;
-        }
-    }
-    if math {
+    if in_formula(format, before) {
         format!(" {body} ")
     } else if latex.contains(r"\begin{array}") {
         if format == Format::Latex {
@@ -255,6 +231,58 @@ pub fn snippet(index: usize, format: Format, before: &str) -> String {
     } else {
         format!("${body}$")
     }
+}
+
+fn in_formula(format: Format, before: &str) -> bool {
+    let mut math = false;
+    let mut chars = before.char_indices().peekable();
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '%' if format == Format::Latex => {
+                chars.by_ref().find(|(_, c)| *c == '\n');
+            }
+            '\\' => {
+                let next = chars.next().map(|(_, c)| c);
+                if format != Format::Latex {
+                    continue;
+                }
+                match next {
+                    Some('[' | '(') => math = true,
+                    Some(']' | ')') => math = false,
+                    Some('b' | 'e') => {
+                        let tail = &before[i..];
+                        let env = tail
+                            .strip_prefix(r"\begin{")
+                            .or_else(|| tail.strip_prefix(r"\end{"));
+                        if let Some((name, _)) = env.and_then(|s| s.split_once('}')) {
+                            if matches!(
+                                name.trim_end_matches('*'),
+                                "equation"
+                                    | "align"
+                                    | "alignat"
+                                    | "gather"
+                                    | "multline"
+                                    | "eqnarray"
+                                    | "math"
+                                    | "displaymath"
+                            ) {
+                                math = next == Some('b');
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            '$' => {
+                if matches!(chars.peek(), Some((_, '$'))) {
+                    chars.next();
+                }
+                math = !math;
+            }
+            _ => {}
+        }
+    }
+    math
 }
 
 #[test]
@@ -307,4 +335,16 @@ fn letters_and_arrays() {
             assert_eq!(snippet(i, Format::Typst, ""), format!("$ {typst} $"));
         }
     }
+}
+
+#[test]
+fn insertion_respects_math_environments_and_comments() {
+    let inside = "% \\[ $\n\\begin{align*}\nx &= ";
+    assert!(in_formula(Format::Latex, inside));
+    assert!(!in_formula(
+        Format::Latex,
+        &format!(r"{inside}\end{{align*}}")
+    ));
+    assert!(!in_formula(Format::Latex, r"Cost \$1 % $"));
+    assert!(in_formula(Format::Markdown, "$$\n"));
 }

@@ -26,6 +26,7 @@ pub struct Navigation {
     past: Vec<Location>,
     future: Vec<Location>,
     pub templates: Option<Format>,
+    pub publishers: Option<templates::publishers::Gallery>,
     pub new_tab: Option<Pixels>,
     pub engines: Option<(Pixels, Vec<&'static str>)>,
     pub prompt: Option<(bool, Entity<InputState>, Subscription)>,
@@ -33,7 +34,6 @@ pub struct Navigation {
     pub restore: Option<[bool; 3]>,
     pub resizing: bool,
     ratio: Option<f32>,
-    pub table_hover: (usize, usize),
 }
 impl Navigation {
     pub fn clear_documents(&mut self) {
@@ -170,9 +170,12 @@ impl Workspace {
         self.new_menu = false;
         self.nav.new_tab = None;
         self.nav.templates = None;
+        self.nav.publishers = None;
         self.nav.engines = None;
         self.math_open = false;
-        self.insert_open = false;
+        self.formula = None;
+        self.table_picker = None;
+        self.insertion = None;
         self.stats_open = false;
         self.palette = None;
         self.tab_menu = None;
@@ -181,7 +184,7 @@ impl Workspace {
     pub fn popup_open(&self) -> bool {
         self.new_menu
             || self.math_open
-            || self.insert_open
+            || self.insert_open()
             || self.stats_open
             || self.palette.is_some()
             || self.tab_menu.is_some()
@@ -220,11 +223,29 @@ impl Workspace {
                 .top(px(top))
                 .w(px(width))
                 .child(self.stats_popover(cx))
-        } else if self.insert_open {
-            let width = 340.;
+        } else if let Some(panel) = self
+            .insertion
+            .as_ref()
+            .map(|draft| self.object_panel(draft, cx))
+            .or_else(|| {
+                self.table_picker
+                    .as_ref()
+                    .map(|picker| self.insert_panel(picker, cx))
+            })
+        {
+            let width = 600_f32.min(content_width(w) - 16.);
             menu.left(px(((content_width(w) - width) / 2.).max(8.)))
                 .w(px(width))
-                .child(self.insert_panel(cx))
+                .child(
+                    column()
+                        .id("insert-scroll")
+                        .max_h(px((f32::from(w.viewport_size().height)
+                            - header::HEIGHT
+                            - 20.)
+                            .max(160.)))
+                        .overflow_y_scroll()
+                        .child(panel.flex_shrink_0()),
+                )
         } else if let Some((page, field, _)) = &self.nav.prompt {
             menu.left(px((content_width(w) - 332.) / 2.))
                 .w(px(332.))

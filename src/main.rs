@@ -7,13 +7,13 @@ mod library;
 mod search;
 use documents::Document;
 mod caption;
-#[cfg(target_os = "macos")]
-mod mac_buttons;
 mod engine;
 mod header;
 mod icons;
 mod issues;
 mod language;
+#[cfg(target_os = "macos")]
+mod mac_buttons;
 #[cfg(target_os = "macos")]
 mod macos;
 mod math;
@@ -135,6 +135,8 @@ enum Command {
     Typst(bool),
     BrowseTypst,
     Math,
+    VisualMath,
+    ApplyFormula,
     Insert(usize),
     Find,
     SearchProject,
@@ -177,6 +179,7 @@ enum Command {
     InsertBlock(writing::BlockSnippet),
     InsertTable(usize, usize),
     InsertImage,
+    InsertDoi,
     CommandPalette,
     PaletteSubmit,
     StatsPopover,
@@ -206,7 +209,9 @@ struct Workspace {
     search: search::ProjectSearch,
     library: library::Library,
     math_open: bool,
-    insert_open: bool,
+    formula: Option<math::visual::Draft>,
+    table_picker: Option<writing::TablePicker>,
+    insertion: Option<writing::objects::Insertion>,
     stats_open: bool,
     eye_care: bool,
     palette: Option<writing::PaletteState>,
@@ -325,7 +330,9 @@ impl Workspace {
             typst_path,
             typst_version,
             math_open: false,
-            insert_open: false,
+            formula: None,
+            table_picker: None,
+            insertion: None,
             stats_open: false,
             eye_care: false,
             palette: None,
@@ -710,7 +717,7 @@ impl Workspace {
         let closing = match cmd {
             NewMenu => self.new_menu,
             Math => self.math_open,
-            InsertMenu => self.insert_open,
+            InsertMenu => self.insert_open(),
             StatsPopover => self.stats_open,
             CommandPalette => self.palette.is_some(),
             Engines(_) => self.nav.engines.is_some(),
@@ -718,7 +725,10 @@ impl Workspace {
             _ => false,
         };
         if self.popup_open()
-            && !matches!(cmd, SubmitJump | PaletteSubmit | Templates(_) | Insert(_))
+            && !matches!(
+                cmd,
+                SubmitJump | PaletteSubmit | Templates(_) | Insert(_) | ApplyFormula
+            )
         {
             self.dismiss(w, cx);
         }
@@ -784,21 +794,14 @@ impl Workspace {
                 self.panels[1] = true;
                 self.preferences = false;
             }
-            InsertMenu => {
-                self.insert_open = true;
-                self.panels[1] = true;
-                self.preferences = false;
-            }
+            VisualMath => self.open_formula(w, cx),
+            ApplyFormula => self.apply_formula(w, cx),
+            InsertMenu => self.open_insert_menu(w, cx),
             FormatInline(kind) => self.apply_inline(kind, w, cx),
-            InsertBlock(kind) => {
-                let text = writing::block_snippet(self.format, kind).to_string();
-                self.insert_text_snippet(text, w, cx);
-            }
-            InsertTable(rows, cols) => {
-                let text = writing::table_snippet(self.format, rows, cols);
-                self.insert_text_snippet(text, w, cx);
-            }
-            InsertImage => self.insert_image_dialog(w, cx),
+            InsertBlock(kind) => self.paragraph(kind, w, cx)?,
+            InsertTable(rows, cols) => self.open_table(rows, cols, w, cx)?,
+            InsertImage => self.insert_image_dialog(w, cx)?,
+            InsertDoi => self.open_doi(w, cx)?,
             CommandPalette => {
                 self.preferences = false;
                 self.open_palette(w, cx);
@@ -1101,6 +1104,7 @@ impl Workspace {
             NewMenu | Templates(_) => {
                 self.preferences = false;
                 self.new_menu = true;
+                self.nav.publishers = None;
                 self.nav.templates = if let Templates(format) = cmd {
                     Some(format)
                 } else {

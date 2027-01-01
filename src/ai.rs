@@ -7,6 +7,7 @@ mod profiles;
 mod review;
 #[cfg(test)]
 mod tests;
+mod tokens;
 
 use crate::{preferences::Category, Command, Workspace};
 pub use client::{LM_STUDIO, OLLAMA, OPENAI};
@@ -22,6 +23,8 @@ pub enum Page {
     Changes,
     Original,
     Proposed,
+    Columns,
+    Final,
 }
 
 #[derive(Clone, Copy)]
@@ -45,6 +48,11 @@ pub enum Action {
     Cancel,
     Show(Page),
     Step(isize),
+    NextLatex,
+    Choose(usize, bool),
+    UndoDecision,
+    ApplyReview,
+    DiscardReview,
     Accept,
     Reject,
     AcceptAll,
@@ -90,7 +98,7 @@ impl Assistant {
 }
 
 const POLISH: &str = "润色行文，保留原意和学术术语。";
-const CHANGED: &str = "文稿已变化。请拒绝剩余建议，再重新生成。";
+const CHANGED: &str = "文稿已变化，无法应用。请放弃本轮，按最新文稿重新生成。";
 const COMPOSING: &str = "请先完成输入法选词。";
 
 impl Workspace {
@@ -209,17 +217,42 @@ impl Workspace {
                 self.assistant.notice = Some("已取消请求。");
             }
             Show(page) => self.assistant.page = page,
-            Step(direction) => {
-                if let Some(review) = &mut self.assistant.review {
-                    review.step(direction);
+            ApplyReview => self.apply_review(w, cx),
+            DiscardReview => {
+                self.assistant.review = None;
+                self.assistant.notice = None;
+            }
+            _ => {
+                let ai = &mut self.assistant;
+                let Some(review) = &mut ai.review else { return };
+                match action {
+                    Step(direction) => review.step(direction, false),
+                    NextLatex => review.step(1, true),
+                    UndoDecision => review.undo(),
+                    Choose(index, accept) => {
+                        if !review
+                            .changes
+                            .get(index)
+                            .is_some_and(|c| c.accepted.is_none())
+                        {
+                            return;
+                        }
+                        review.index = index;
+                        review.decide(accept, false);
+                    }
+                    Accept | Reject | AcceptAll | RejectAll => review.decide(
+                        matches!(action, Accept | AcceptAll),
+                        matches!(action, AcceptAll | RejectAll),
+                    ),
+                    _ => unreachable!(),
+                }
+                ai.notice = None;
+                if review.remaining() == 0 {
+                    ai.page = Page::Final;
+                } else if !matches!(ai.page, Page::Changes | Page::Columns) {
+                    ai.page = Page::Changes;
                 }
             }
-            Accept | Reject | AcceptAll | RejectAll => self.resolve_ai(
-                matches!(action, Accept | AcceptAll),
-                matches!(action, AcceptAll | RejectAll),
-                w,
-                cx,
-            ),
         }
     }
 
@@ -260,7 +293,7 @@ impl Workspace {
 
         let credentials = self.ai_form.credentials(config.current(), cx)?;
         let id = self.id;
-        let format = self.format.info().0;
+        let format = self.format;
         let executor = cx.background_executor().clone();
         let profile = config.current().clone();
         let task = cx.spawn(async move |this, cx| {
@@ -270,12 +303,17 @@ impl Workspace {
                     let reply = client::request(
                         &config,
                         key.as_deref(),
-                        format,
+                        format.info().0,
                         &instruction,
                         &original[range.clone()],
                     )
                     .await?;
-                    Ok(Review::new(original, range, &reply))
+                    Ok(Review::compare(
+                        original,
+                        range,
+                        &reply,
+                        format == crate::Format::Latex,
+                    ))
                 }))
                 .await;
             let _ = this.update(cx, |app, cx| {
@@ -309,45 +347,36 @@ impl Workspace {
         });
     }
 
-    fn resolve_ai(&mut self, accept: bool, all: bool, w: &mut Window, cx: &mut Context<Self>) {
+    fn apply_review(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = &mut self.active else { return };
         let ai = &mut doc.assistant;
-        let Some(review) = &mut ai.review else { return };
-        let editor = doc.editor.read(cx);
-        if accept && editor.is_composing() {
-            ai.notice = Some(COMPOSING);
+        let Some(review) = &ai.review else { return };
+        if ai.page != Page::Final || review.remaining() != 0 {
             return;
         }
-        if accept && editor.value().as_str() != review.expected() {
-            ai.notice = Some(CHANGED);
-            return;
-        }
-        let single =
-            (accept && !all).then(|| (review.current_range(), review.current().after.clone()));
-        review.resolve(accept, all);
-        ai.page = Page::Changes;
-        ai.notice = None;
-        if accept {
-            // Store only the affected text for a single edit, even in long manuscripts.
+        let text = review.merged();
+        let changed = text != review.original[review.range.clone()];
+        if changed {
+            let editor = doc.editor.read(cx);
+            if editor.is_composing() {
+                ai.notice = Some(COMPOSING);
+                return;
+            }
+            if editor.value().as_str() != review.original {
+                ai.notice = Some(CHANGED);
+                return;
+            }
             doc.review = true;
             doc.editor.update(cx, |input, cx| {
-                if let Some((range, replacement)) = single {
-                    input.replace_bytes(range, &review.proposed[replacement], w, cx);
-                } else {
-                    input.replace_document(&review.expected(), w, cx);
-                }
+                input.replace_bytes(review.range.clone(), &text, w, cx);
             });
         }
-        if review.remaining() == 0 {
-            ai.review = None;
-            ai.notice = Some(if accept {
-                "已接受修改，可撤销。请检查后手动保存。"
-            } else {
-                "已拒绝待审修改。"
-            });
-        }
-        if accept {
-            self.focus_work_area(w, cx);
-        }
+        ai.review = None;
+        ai.notice = Some(if changed {
+            "已应用修改，可一次撤销。请检查后手动保存。"
+        } else {
+            "已结束审阅，文稿未修改。"
+        });
+        self.focus_work_area(w, cx);
     }
 }

@@ -81,7 +81,7 @@ fn decisions_belong_to_the_source_tab_and_are_undoable(cx: &mut TestAppContext) 
                 Ok(Review::new(
                     source.into(),
                     0..source.len(),
-                    "未保存\n改一\n正文\n改二\n后文",
+                    "未保存\n改甲\n正文\n改乙\n后文",
                 )),
             );
             assert!(app.assistant.review.is_none());
@@ -105,13 +105,24 @@ fn decisions_belong_to_the_source_tab_and_are_undoable(cx: &mut TestAppContext) 
     cx.run_until_parked();
     cx.update(|_, cx| {
         let app = view.read(cx);
+        assert_eq!(app.editor.read(cx).value().as_str(), source);
+        assert!(!app.review);
+        assert!(app.assistant.page == super::Page::Final);
+        assert_eq!(
+            app.assistant.review.as_ref().unwrap().preview(),
+            "未保存\n第一段\n正文\n改乙\n后文"
+        );
+    });
+    for id in ["ai-undo", "ai-accept", "ai-apply"] {
+        let target = cx.debug_bounds(id).unwrap().center();
+        cx.simulate_click(target, Default::default());
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| {
+        let app = view.read(cx);
         assert_eq!(
             app.editor.read(cx).value().as_str(),
-            "未保存\n第一段\n正文\n改二\n后文"
-        );
-        assert_eq!(
-            app.editor.read(cx).cursor(),
-            "未保存\n第一段\n正文\n改二\n".len()
+            "未保存\n第一段\n正文\n改乙\n后文"
         );
         assert!(app.review && app.dirty(cx));
         assert!(app.assistant.review.is_none());
@@ -146,9 +157,11 @@ fn stale_proposals_cannot_overwrite_typing(cx: &mut TestAppContext) {
                 Ok(Review::new("旧稿".into(), 0.."旧稿".len(), "AI 改稿")),
             );
             app.handle(Command::Ai(Action::AcceptAll), w, cx);
+            app.handle(Command::Ai(Action::ApplyReview), w, cx);
+            assert_eq!(app.assistant.notice, Some(super::CHANGED));
             assert_eq!(app.editor.read(cx).value().as_str(), "刚输入的内容");
             assert!(!app.review);
-            app.handle(Command::Ai(Action::RejectAll), w, cx);
+            app.handle(Command::Ai(Action::DiscardReview), w, cx);
             assert!(app.assistant.review.is_none());
             assert_eq!(app.editor.read(cx).value().as_str(), "刚输入的内容");
         })
@@ -313,6 +326,8 @@ fn local_request_reviews_only_the_selection_and_keeps_the_original_tab(cx: &mut 
     });
     cx.run_until_parked();
     for (target, page) in [
+        ("ai-page-3", super::Page::Columns),
+        ("ai-page-4", super::Page::Final),
         ("ai-page-1", super::Page::Original),
         ("ai-page-2", super::Page::Proposed),
         ("ai-page-0", super::Page::Changes),
@@ -933,5 +948,61 @@ fn local_and_remote_profiles_survive_disabling_and_reloading(cx: &mut TestAppCon
                 assert_eq!(p.has_key_for(&p.base_url), i != 0);
             }
         });
+    });
+}
+
+#[gpui::test]
+fn clickable_words_and_columns_stage_a_mixed_final_draft(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let mut view = None;
+    let (_, cx) = cx.add_window_view(|w, cx| {
+        let app = cx.new(|cx| Workspace::new(w, cx));
+        view = Some(app.clone());
+        Root::new(app, w, cx)
+    });
+    let view = view.unwrap();
+    let old = "Original wording remains. Second sentence here.";
+    let new = "Better wording remains. Changed sentence here.";
+    cx.simulate_resize(size(px(1050.), px(620.)));
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            app.settings.ai.enabled = true;
+            app.load(None, Format::Markdown, old.into(), w, cx);
+            app.handle(Command::Ai(Action::Open), w, cx);
+            app.finish_ai(app.id, Ok(Review::new(old.into(), 0..old.len(), new)));
+        })
+    });
+    cx.run_until_parked();
+    let click_word = |id: &'static str, cx: &mut gpui::VisualTestContext| {
+        let bounds = cx.debug_bounds(id).unwrap();
+        cx.simulate_click(
+            bounds.origin + gpui::point(px(5.), px(8.)),
+            Default::default(),
+        );
+        cx.run_until_parked();
+    };
+    click_word("ai-text-0", cx);
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            let r = app.assistant.review.as_ref().unwrap();
+            assert_eq!(r.remaining(), 1);
+            assert_eq!(r.accepted(), 0);
+            app.handle(Command::Ai(Action::Show(super::Page::Columns)), w, cx);
+        })
+    });
+    cx.run_until_parked();
+    let left = cx.debug_bounds("ai-text-4").unwrap();
+    let right = cx.debug_bounds("ai-text-5").unwrap();
+    assert!(left.right() <= right.left() && right.right() <= px(1050.));
+    click_word("ai-text-5", cx);
+    cx.update(|w, cx| {
+        view.update(cx, |app, cx| {
+            assert!(app.assistant.page == super::Page::Final);
+            assert_eq!(app.editor.read(cx).value().as_str(), old);
+            let expected = "Original wording remains. Changed sentence here.";
+            assert_eq!(app.assistant.review.as_ref().unwrap().preview(), expected);
+            app.handle(Command::Ai(Action::ApplyReview), w, cx);
+            assert_eq!(app.editor.read(cx).value().as_str(), expected);
+        })
     });
 }

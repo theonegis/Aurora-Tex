@@ -176,6 +176,9 @@ impl Workspace {
         }
         self.preferences = false;
         self.math_open = false;
+        self.formula = None;
+        self.table_picker = None;
+        self.insertion = None;
         self.focus_work_area(w, cx);
         self.tab_scroll
             .scroll_to_item(self.others.iter().filter(|d| d.id < self.id).count());

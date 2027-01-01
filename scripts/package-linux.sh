@@ -94,7 +94,7 @@ Version: $version
 Release: 1%{?dist}
 Summary: Native editor for Markdown, Typst and LaTeX
 License: LicenseRef-PolyForm-Noncommercial-1.0.0
-URL: https://github.com/theonegis/AuroraTex
+URL: https://github.com/theonegis/Aurora-Tex
 Requires: xdg-desktop-portal
 %if 0%{?suse_version}
 Requires: libvulkan1

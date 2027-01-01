@@ -1,4 +1,6 @@
-//! Bundled sources are copied into a new unsaved buffer. No network or file writes.
+//! Built-ins open as unsaved text. Publisher templates use a separate project gallery.
+mod archive;
+pub mod publishers;
 use super::*;
 use crate::{
     header::glyph,
@@ -162,6 +164,34 @@ impl Workspace {
                     })),
             );
         }
+        if selection == Some(Format::Latex) {
+            formats = formats.child(
+                row()
+                    .id("publisher-gallery")
+                    .debug_selector(|| "publisher-gallery".into())
+                    .h(px(36.))
+                    .px_2()
+                    .rounded_md()
+                    .text_sm()
+                    .cursor_pointer()
+                    .when(self.nav.publishers.is_some(), |v| {
+                        v.bg(tint).text_color(accent)
+                    })
+                    .hover(move |v| v.bg(hover))
+                    .child(glyph("tabler/book", 16., accent))
+                    .child(self.tr("出版商模板"))
+                    .child(spacer())
+                    .child(glyph("tabler/chevron-right", 14., self.muted_ink()))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.nav.publishers = if app.nav.publishers.is_some() {
+                            None
+                        } else {
+                            Some(Default::default())
+                        };
+                        cx.notify();
+                    })),
+            );
+        }
         let layout = menu
             .flex_row()
             .p_2()
@@ -179,6 +209,9 @@ impl Workspace {
             .px_2()
             .border_l_1()
             .border_color(self.line());
+        if let Some(g) = &self.nav.publishers {
+            return layout.child(self.publisher_panel(gallery, g, cx));
+        }
         for (i, group) in ALL.chunks(3).enumerate() {
             if format == Format::Typst && group[0].typst.is_none() {
                 continue;

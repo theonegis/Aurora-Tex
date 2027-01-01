@@ -67,7 +67,7 @@ impl Workspace {
             ("作者", "TheOneGIS (Zhenyu Tan)", None),
             ("联系方式", EMAIL, Some(format!("mailto:{EMAIL}"))),
             ("个人主页", "theonegis.github.io", Some(HOME.into())),
-            ("项目主页", "theonegis/AuroraTex", Some(REPO.into())),
+            ("项目主页", "theonegis/Aurora-Tex", Some(REPO.into())),
             ("版权声明", "© 2026 Zhenyu Tan", None),
         ] {
             let field = row()

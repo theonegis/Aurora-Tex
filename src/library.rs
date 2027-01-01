@@ -1,3 +1,4 @@
+pub mod doi;
 use super::*;
 use crate::{
     header::glyph,
@@ -122,7 +123,7 @@ impl Workspace {
                     .and_then(|id| self.documents().find(|d| d.id == id))
                     .map(|d| d.editor.read(cx).value().to_string())
                     .unwrap_or_default();
-                for name in bibliography_names(&text) {
+                for name in bibliography_names(self.format, &text) {
                     let mut path = dir.join(name);
                     if !path
                         .extension()
@@ -242,7 +243,16 @@ impl Workspace {
             .text_size(px(13.))
             .child(
                 row()
-                    .child(self.button("add-bib", "导入 .bib", Command::ImportBib, false, cx))
+                    .child(
+                        self.button("add-bib", "导入 .bib", Command::ImportBib, false, cx)
+                            .text_xs(),
+                    )
+                    .when(self.active.is_some(), |v| {
+                        v.child(
+                            self.button("doi", "DOI", Command::InsertDoi, false, cx)
+                                .text_xs(),
+                        )
+                    })
                     .child(spacer())
                     .child(self.icon("tabler/refresh", "刷新", Command::Reindex, cx)),
             )
@@ -272,11 +282,31 @@ impl Workspace {
     }
 }
 
-fn bibliography_names(source: &str) -> impl Iterator<Item = &str> {
-    static RESOURCE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"\\(?:addbibresource|bibliography)(?:\[[^\]]*\])?\{([^{}]+)\}").unwrap()
+fn bibliography_names(format: Format, source: &str) -> impl Iterator<Item = &str> {
+    static LATEX: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\\(?:addbibresource|bibliography)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}")
+            .unwrap()
     });
-    RESOURCE
-        .captures_iter(source)
-        .flat_map(|c| c.get(1).unwrap().as_str().split(',').map(str::trim))
+    static TYPST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"#bibliography\s*\(\s*"([^"]+)""#).unwrap()
+    });
+    let pattern = if format == Format::Typst {
+        &TYPST
+    } else {
+        &LATEX
+    };
+    pattern.captures_iter(source).flat_map(move |c| {
+        c.get(1)
+            .unwrap()
+            .as_str()
+            .splitn(
+                if format == Format::Typst {
+                    1
+                } else {
+                    usize::MAX
+                },
+                ',',
+            )
+            .map(str::trim)
+    })
 }

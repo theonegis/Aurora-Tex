@@ -204,6 +204,35 @@ fn select<'a>(source: &str, available: &[&'a str], preferred: Option<&str>) -> R
             .find(|s| s.eq_ignore_ascii_case(name))
             .with_context(|| format!("找不到指定引擎 {name}"));
     }
+    // These publisher templates use pdfTeX-specific commands. Keep the
+    // explicit engine choice and % !TeX program directive above authoritative.
+    if available.contains(&"pdflatex") {
+        let mut plos = false;
+        for line in source.lines().map(str::trim_start) {
+            if line.starts_with(r"\begin{document}") {
+                break;
+            }
+            if line.starts_with(r"\documentclass")
+                && line
+                    .split('%')
+                    .next()
+                    .unwrap_or("")
+                    .contains("{copernicus}")
+            {
+                return Ok("pdflatex");
+            }
+            if line.starts_with(r"\DisableLigatures") {
+                plos = true;
+            }
+        }
+        if plos
+            && source
+                .lines()
+                .any(|line| line.trim_start().starts_with(r"\bibliographystyle{plos"))
+        {
+            return Ok("pdflatex");
+        }
+    }
     available
         .first()
         .copied()
@@ -251,7 +280,11 @@ pub fn project(
     )
 }
 // Use actual build products, including those emitted by a master document.
-fn run_bibliography(work: &Path, root: &Path) -> Result<Option<&'static str>> {
+fn run_bibliography(
+    work: &Path,
+    root: &Path,
+    warnings: &mut Vec<crate::issues::Issue>,
+) -> Result<Option<&'static str>> {
     let aux = fs::read_to_string(work.join("aurora.aux")).unwrap_or_default();
     let (exe, label) = if work.join("aurora.bcf").is_file() {
         ("biber", "Biber")
@@ -277,6 +310,11 @@ fn run_bibliography(work: &Path, root: &Path) -> Result<Option<&'static str>> {
         for key in ["BIBINPUTS", "BSTINPUTS"] {
             let mut search = root.as_os_str().to_owned();
             search.push(if cfg!(windows) { ";" } else { ":" });
+            // Springer Nature and other publishers ship BibTeX styles in bst/.
+            if key == "BSTINPUTS" && root.join("bst").is_dir() {
+                search.push(root.join("bst"));
+                search.push(if cfg!(windows) { ";" } else { ":" });
+            }
             search.push(env::var_os(key).unwrap_or_default());
             command.env(key, search);
         }
@@ -290,6 +328,24 @@ fn run_bibliography(work: &Path, root: &Path) -> Result<Option<&'static str>> {
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
+        // The Wiley Chicago style currently defines five label functions twice.
+        // Keep BibTeX's completed output only for this specific diagnostic and
+        // show the original errors to the author. Other failures remain fatal.
+        if exe == "bibtex"
+            && result.status.code() == Some(2)
+            && wiley_duplicate_labels(&log)
+            && fs::read_to_string(work.join("aurora.bbl"))
+                .is_ok_and(|s| s.trim_end().ends_with(r"\end{thebibliography}"))
+        {
+            warnings.push(crate::issues::Issue {
+                path: None,
+                line: None,
+                summary: "Wiley 文献样式重复定义".into(),
+                hint: "BibTeX 已生成文献列表，请核对引用和排序。".into(),
+                detail: log,
+            });
+            return Ok(Some(label));
+        }
         let detail = log
             .lines()
             .find(|s| s.contains("ERROR") || s.contains("couldn't") || s.contains("not found"))
@@ -298,6 +354,24 @@ fn run_bibliography(work: &Path, root: &Path) -> Result<Option<&'static str>> {
         anyhow::bail!("{label} · {detail}");
     }
     Ok(Some(label))
+}
+
+fn wiley_duplicate_labels(log: &str) -> bool {
+    log.lines()
+        .any(|s| s == "The style file: wileyNJD-Chicago.bst")
+        && log.trim_end().ends_with("(There were 5 error messages)")
+        && [
+            "format.lab.names",
+            "author.key.label",
+            "author.editor.key.label",
+            "author.key.organization.label",
+            "editor.key.organization.label",
+        ]
+        .iter()
+        .all(|name| {
+            let line = format!("{name} is already a type \"wizard-defined\" function name");
+            log.lines().any(|s| s == line)
+        })
 }
 
 fn latex(
@@ -313,6 +387,7 @@ fn latex(
     fs::write(&input, source)?;
     let mut warnings = vec![];
     let mut backend = None;
+    let mut bib_warnings = vec![];
     for pass in 0..3 {
         if pass == 2 && backend.is_none() {
             break;
@@ -362,7 +437,7 @@ fn latex(
             return Err(crate::issues::latex(&log, root, main, overlay).into());
         }
         if pass == 0 {
-            backend = run_bibliography(tmp, root).map_err(|err| {
+            backend = run_bibliography(tmp, root, &mut bib_warnings).map_err(|err| {
                 crate::issues::Issues(vec![crate::issues::Issue {
                     path: main.map(Path::to_owned),
                     line: None,
@@ -373,6 +448,7 @@ fn latex(
             })?;
         }
     }
+    warnings.splice(..0, bib_warnings);
     let file = tmp.join("aurora.pdf");
     let pdf = fs::read(&file)?;
     let mut pages = vec![];
@@ -445,6 +521,46 @@ mod tests {
         assert!(!dir.path().join("build").exists());
         assert_eq!(fs::read_to_string(path).unwrap(), source);
     }
+    #[test]
+    fn wiley_diagnostic_must_match_the_known_duplicate_definitions() {
+        let mut log = String::from("The style file: wileyNJD-Chicago.bst\n");
+        for name in [
+            "format.lab.names",
+            "author.key.label",
+            "author.editor.key.label",
+            "author.key.organization.label",
+            "editor.key.organization.label",
+        ] {
+            log.push_str(&format!(
+                "{name} is already a type \"wizard-defined\" function name\n"
+            ));
+        }
+        log.push_str("(There were 5 error messages)\n");
+        assert!(wiley_duplicate_labels(&log));
+        for changed in [
+            log.replace("wileyNJD-Chicago", "other"),
+            log.replace("5 error", "6 error"),
+            log.replace("author.key.label", "unknown.function"),
+        ] {
+            assert!(!wiley_duplicate_labels(&changed));
+        }
+    }
+
+    #[test]
+    fn publisher_engine_does_not_override_author_choice() {
+        let engines = ["xelatex", "pdflatex"];
+        for sample in [r"\documentclass[manuscript]{copernicus}", "\\DisableLigatures[f]{encoding = *, family = * }\n\\begin{document}\n\\bibliographystyle{plos2025}"]{
+            assert_eq!(select(sample,&engines,None).unwrap(),"pdflatex");
+            assert_eq!(select(sample,&engines,Some("xelatex")).unwrap(),"xelatex");
+            assert_eq!(select(&format!("% !TeX program = xelatex\n{sample}"),&engines,None).unwrap(),"xelatex");
+            assert_eq!(select(sample,&["xelatex"],None).unwrap(),"xelatex");
+        }
+        assert_eq!(
+            select(r"% \documentclass{copernicus}", &engines, None).unwrap(),
+            "xelatex"
+        );
+    }
+
     #[test]
     fn detection() {
         assert_eq!(

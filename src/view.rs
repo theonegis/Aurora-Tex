@@ -140,7 +140,7 @@ impl Workspace {
             Command::Toggle(Panel::Preview) if self.assistant.open => false,
             Command::Preferences => self.preferences,
             Command::Math => self.math_open,
-            Command::InsertMenu => self.insert_open,
+            Command::InsertMenu => self.insert_open(),
             Command::CommandPalette => self.palette.is_some(),
             Command::ToggleEyeCare => self.eye_care,
             Command::Toggle(p) => self.panels[p as usize],
@@ -284,6 +284,9 @@ impl Workspace {
     }
     pub(crate) fn math_panel(&self, cx: &Context<Self>) -> Div {
         use math::CATEGORIES;
+        if let Some(draft) = &self.formula {
+            return self.formula_panel(draft, cx);
+        }
         let tint = self.tint();
         let hover = self.hover_fill();
         let press = self.active_fill();
@@ -337,11 +340,26 @@ impl Workspace {
                 _ => (24., 24.),
             };
             let mut section = column().gap_1().child(
-                div()
+                row()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(12.))
                     .text_color(self.muted_ink())
-                    .child(self.tr(group.title)),
+                    .child(self.tr(group.title))
+                    .when(index == 0, |v| {
+                        v.child(spacer()).child(
+                            row()
+                                .id("visual-math")
+                                .debug_selector(|| "visual-math".into())
+                                .gap_1()
+                                .text_color(ink)
+                                .cursor_pointer()
+                                .child(self.tr("可视化公式"))
+                                .child(glyph("tabler/chevron-right", 14., ink))
+                                .on_click(cx.listener(|app, _, w, cx| {
+                                    app.handle(Command::VisualMath, w, cx)
+                                })),
+                        )
+                    }),
             );
             for chunk in group.items.chunks(group.columns) {
                 let mut keys = row().gap(px(5.));
